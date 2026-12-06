@@ -39,7 +39,7 @@ button,input,textarea{font:inherit;color:inherit}
 .btn[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .btn.solid{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:500}
 .btns{display:flex;flex-wrap:wrap;gap:.5rem}
-input[type=text],input[type=search],input[type=date],input[type=password]{min-height:44px;font-size:max(16px,1rem);padding:0 .7rem;
+input[type=text],input[type=search],input[type=date],input[type=time],input[type=password]{min-height:44px;font-size:max(16px,1rem);padding:0 .7rem;
   background:var(--bg);border:1px solid var(--line);border-radius:.6rem;min-width:0}
 
 /* 하늘 배경: 5분 이상 간격으로 색을 바로 적용한다. 날씨 무늬는 정적이다. */
@@ -67,6 +67,9 @@ input[type=text],input[type=search],input[type=date],input[type=password]{min-he
 #sec{color:var(--accent);font-weight:400}
 #ampm:empty{display:none}
 #date{font-size:1.5rem;margin-top:.7rem;color:var(--ink)}
+#living{margin-top:.9rem;font-size:.8rem;color:var(--dim);max-width:100%}
+#living .info-label{width:3.6rem}
+#living .info-value[data-warning]{color:var(--g2)}
 #next{display:none;margin-top:1.5rem;text-align:center}
 #next small{display:block;font-size:.9rem;color:var(--dim)}
 #next b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-weight:400;font-size:calc(var(--clock)*.26);line-height:1.2;overflow-wrap:anywhere}
@@ -230,7 +233,7 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
 :root[data-night] #app{display:flex;justify-content:center}
 :root[data-night] .col.l{display:contents}
 :root[data-night] #tools{position:absolute;top:1.3rem;left:1.3rem;right:1.3rem;height:auto}
-:root[data-night] .col.r,:root[data-night] #wx,:root[data-night] #dday,:root[data-night] #quote,:root[data-night] #date{display:none}
+:root[data-night] .col.r,:root[data-night] #wx,:root[data-night] #dday,:root[data-night] #quote,:root[data-night] #date,:root[data-night] #living{display:none}
 :root[data-night] #tools{opacity:.35}
 :root[data-night] #tools.idle{opacity:0}
 :root[data-night] .col,:root[data-night] #app{overflow:hidden}
@@ -255,6 +258,7 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
     <section id="clock" aria-label="시계">
       <div class="time"><span id="hm">--:--</span><span class="sub"><span id="ampm"></span><span id="sec">00</span></span></div>
       <p id="date"></p>
+      <section id="living" aria-label="오늘 생활 정보" hidden></section>
       <p id="next"><small>메모</small><b></b></p>
       <p id="nightHint">화면을 누르면 깨어나요</p>
     </section>
@@ -322,7 +326,8 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
         <label class="seg"><input type="radio" name="night" value="auto"><span>자동</span></label>
         <label class="seg"><input type="radio" name="night" value="off"><span>끄기</span></label>
       </div></div>
-      <p>자동: 해 진 1시간 뒤 ~ 해 뜨기 30분 전, 3분 안 만지면 어두워져요</p>
+      <div class="set"><label for="morning">아침 시작</label><input id="morning" name="morning" type="time"></div>
+      <p>자동: 해 진 1시간 뒤 ~ 아침 시작(또는 해 뜨기 30분 전), 3분 안 만지면 어두워져요</p>
     </section>
     <section>
       <h3>D-day (최대 3개)</h3>
@@ -388,7 +393,7 @@ const WMO = {0:['맑음','clear'],1:['대체로 맑음','clear'],2:['구름 조�
 const GRADES = ['좋음', '보통', '나쁨', '매우나쁨'];
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
-const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, night: 'auto', wake: true,
+const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, night: 'auto', morning: '06:00', wake: true,
   finKey: '', finSym: 'TQQQ', finColor: 'kr', frameMin: 10, frameSec: 20,
   dday: [{ name: '크리스마스', date: '2026-12-25' }, { name: '', date: '' }, { name: '', date: '' }] }, store.get('settings', {}));
 S.dday = Array.from({ length: 3 }, (_, i) => {
@@ -396,6 +401,8 @@ S.dday = Array.from({ length: 3 }, (_, i) => {
   return { name: x && typeof x.name === 'string' ? x.name : '', date: x && typeof x.date === 'string' ? x.date : '' };
 });
 if (!['auto', 'off'].includes(S.night)) S.night = 'auto';
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+if (typeof S.morning !== 'string' || !TIME.test(S.morning)) S.morning = '06:00';
 if (typeof S.h12 !== 'boolean') S.h12 = false;
 if (typeof S.wake !== 'boolean') S.wake = true;
 if (!Number.isFinite(S.lat) || !Number.isFinite(S.lon) || Math.abs(S.lat) > 90 || Math.abs(S.lon) > 180) {
@@ -455,10 +462,11 @@ function sunToday(now) {
   const rise = mins(dl.sunrise[i]), set = mins(dl.sunset[i]);
   return rise < set ? { rise, set } : null;
 }
-// 야간 모드: 일몰 60분 뒤 ~ 일출 30분 전. 일출·일몰이 없으면 고정 22:00–07:00
+// 야간 모드: 일몰 60분 뒤 ~ 일출 30분 전·아침 시작 중 이른 시각. 일출·일몰이 없으면 22:00–min(07:00, 아침 시작)
 function applyNight(now) {
   const sun = sunToday(now), m = now.getHours() * 60 + now.getMinutes();
-  const f = sun ? sun.set + 60 : NIGHT_FROM, t = sun ? sun.rise - 30 : NIGHT_TO;
+  const [hr, min] = S.morning.split(':').map(Number);
+  const f = sun ? sun.set + 60 : NIGHT_FROM, t = Math.min(sun ? sun.rise - 30 : NIGHT_TO, hr * 60 + min);
   const inRange = f === t ? false : f < t ? (m >= f && m < t) : (m >= f || m < t);
   const ms = now.getTime();
   if (lastTouch > ms) lastTouch = ms;
@@ -562,7 +570,7 @@ async function fetchWeather() {
   weatherPending.add(key);
   try {
     const [f, air] = await Promise.all([
-      getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=Asia%2FSeoul&forecast_days=4`).catch(() => null),
+      getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=Asia%2FSeoul&forecast_days=4&past_days=1`).catch(() => null),
       getJson(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=pm10,pm2_5&hourly=pm10,pm2_5&forecast_days=2&timezone=Asia%2FSeoul`)
         .then(a => ({ a, t: Date.now() })).catch(() => null)
     ]);
@@ -628,7 +636,8 @@ function dustLine(a, now) {
 
 function renderWeather() {
   $('#wxPlace').textContent = S.place;
-  const err = $('#wxErr'), body = $('#wxBody');
+  const err = $('#wxErr'), body = $('#wxBody'), living = $('#living');
+  living.hidden = true; living.textContent = '';
   if (!wx) {
     body.hidden = true; $('#wxUpd').textContent = '';
     err.hidden = false; err.textContent = fails ? '인터넷 연결 후 표시돼요' : '날씨를 불러오는 중…';
@@ -648,6 +657,15 @@ function renderWeather() {
   $('#temp').textContent = Math.round(c.temperature_2m) + '°';
   $('#cond').textContent = txt;
   $('#feels').textContent = '체감 ' + Math.round(c.apparent_temperature) + '°';
+  // 현재 관측과 같은 시각의 전날 시간값. past_days 없는 이전 캐시는 비교를 생략한다.
+  const yesterday = new Date(typeof c.time === 'string' ? c.time : now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yi = f.hourly.time.indexOf(`${ymd(yesterday)}T${p2(yesterday.getHours())}:00`), prev = f.hourly.temperature_2m[yi];
+  if (!stale && Number.isFinite(prev) && Number.isFinite(c.temperature_2m)) {
+    const diff = c.temperature_2m - prev;
+    $('#feels').textContent += ' · ' + (diff <= -1 ? `어제보다 ${Math.round(Math.abs(diff))}° 추워요`
+      : diff >= 1 ? `어제보다 ${Math.round(diff)}° 따뜻해요` : '어제와 비슷해요');
+  }
   $('#hl').hidden = stale;
   $('#hl').textContent = stale ? '' : `오늘 최고 ${Math.round(dl.temperature_2m_max[todayIndex])}° · 최저 ${Math.round(dl.temperature_2m_min[todayIndex])}°`;
 
@@ -700,6 +718,49 @@ function renderWeather() {
       h('b', '', `${Math.round(dl.temperature_2m_max[i])}° / ${Math.round(dl.temperature_2m_min[i])}°`),
       h('span', '', '강수 ' + dl.precipitation_probability_max[i] + '%'));
     days.append(cell);
+  }
+
+  // 생활 정보도 같은 갱신·매분 렌더 경로를 쓴다. 전날이 앞에 붙어도 시각으로만 고른다.
+  if (!stale) {
+    const rows = [], from = `${today}T${p2(now.getHours())}:${p2(now.getMinutes())}`;
+    if (!$('#air').hidden && ah && ['time', 'pm10', 'pm2_5'].every(k => Array.isArray(ah[k]))) {
+      const daytime = hh.time.map((t, i) => t >= from && t >= today + 'T09:00' && t < today + 'T18:00' ? i : -1).filter(i => i >= 0);
+      let best = null, available = false;
+      for (const i of daytime) {
+        const t = hh.time[i], ai = ah.time.indexOf(t), hr = +t.slice(11, 13);
+        if (ai < 0 || ![ah.pm10[ai], ah.pm2_5[ai], hh.precipitation_probability[i], hh.temperature_2m[i]].every(Number.isFinite)) continue;
+        available = true;
+        // 두 샘플은 [시작, 시작+2) 구간이며 끝은 18시를 넘지 않는다.
+        const j = hh.time.indexOf(`${today}T${p2(hr + 1)}:00`), aj = j < 0 ? -1 : ah.time.indexOf(hh.time[j]);
+        if (hr > 16 || j < 0 || aj < 0 || ![ah.pm10[aj], ah.pm2_5[aj], hh.precipitation_probability[j], hh.temperature_2m[j]].every(Number.isFinite)) continue;
+        if ([ai, aj].some(k => ah.pm10[k] > 80 || ah.pm2_5[k] > 35) || [i, j].some(k => hh.precipitation_probability[k] >= 50)) continue;
+        const warmth = (hh.temperature_2m[i] + hh.temperature_2m[j]) / 2;
+        if (!best || warmth > best.warmth) best = { hr, warmth };
+      }
+      if (available) rows.push(['환기', best ? `${best.hr}~${best.hr + 2}시가 좋아요` : '미세먼지 나빠요 · 짧게만']);
+    }
+
+    const laundryDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (now.getHours() >= 14 ? 1 : 0));
+    // 10~16시의 일곱 시간값이 모두 있어야 건조를 권한다. 비·눈·뇌우 코드를 함께 확인한다.
+    const laundry = Array.from({ length: 7 }, (_, k) => hh.time.indexOf(`${ymd(laundryDay)}T${p2(10 + k)}:00`));
+    if (Array.isArray(hh.relative_humidity_2m) && laundry.every(i => i >= 0 && [hh.relative_humidity_2m[i], hh.precipitation_probability[i], hh.weather_code[i]].every(Number.isFinite))) {
+      const humid = laundry.reduce((sum, i) => sum + hh.relative_humidity_2m[i], 0) / laundry.length;
+      const rain = laundry.some(i => hh.precipitation_probability[i] >= 30 || ['rain', 'snow', 'thunder'].includes((WMO[hh.weather_code[i]] || [])[1]));
+      rows.push([now.getHours() >= 14 ? '내일 빨래' : '빨래', rain ? '실내 건조 추천 · 비 소식' : humid >= 65 ? '실내 건조 추천 · 습해요' : '밖에 널기 좋아요']);
+    }
+
+    const nextNine = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9);
+    if (nextNine <= now) nextNine.setDate(nextNine.getDate() + 1);
+    const until = ymd(nextNine) + 'T09:00';
+    const cold = hh.time.map((t, i) => t >= from && t <= until ? hh.temperature_2m[i] : null).filter(Number.isFinite);
+    const low = cold.length ? Math.min(...cold) : Infinity;
+    if (low <= -5) rows.push(['한파', `오늘 밤 −${Math.abs(Math.round(low))}° · ${low <= -10 ? '동파 주의, 수도 살짝 틀어 두세요' : '보일러 끄지 말고 낮게'}`, low <= -10]);
+    for (const [label, text, warning] of rows) {
+      const row = h('p', 'info-row'), value = h('span', 'info-value', text);
+      if (warning) value.dataset.warning = '';
+      row.append(h('span', 'info-label', label), value); living.append(row);
+    }
+    living.hidden = !rows.length;
   }
 }
 
@@ -1106,6 +1167,7 @@ $('#setBtn').addEventListener('click', () => {
   dlg.querySelector(`[name=h12][value="${+S.h12}"]`).checked = true;
   dlg.querySelector(`[name=wake][value="${+S.wake}"]`).checked = true;
   dlg.querySelector(`[name=night][value="${S.night}"]`).checked = true;
+  $('#morning').value = S.morning;
   dlg.querySelector(`[name=fmin][value="${S.frameMin}"]`).checked = true;
   dlg.querySelector(`[name=fsec][value="${S.frameSec}"]`).checked = true;
   dlg.querySelector(`[name=fcol][value="${S.finColor}"]`).checked = true;
@@ -1160,9 +1222,15 @@ dlg.addEventListener('input', e => {
   } else return;
   store.set('settings', S); applyAll();
 });
-// 키·종목은 입력을 마쳤을 때(change) 바로 다시 받아 온다
+// 아침 시작·키·종목은 입력을 마쳤을 때(change) 저장한다
 dlg.addEventListener('change', e => {
   const t = e.target;
+  if (t.name === 'morning') {
+    S.morning = TIME.test(t.value) ? t.value : '06:00';
+    t.value = S.morning;
+    store.set('settings', S); applyAll();
+    return;
+  }
   if (t.id === 'finKey') S.finKey = t.value.trim();
   else if (t.id === 'finSym') {
     const v = t.value.trim().toUpperCase();
