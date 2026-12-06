@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png" type="image/png">
+<meta name="theme-color" content="#0a0b0d">
+<meta name="mobile-web-app-capable" content="yes">
+<title>탁상 대시보드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@300;400;500;600&display=swap" rel="stylesheet"></noscript>
+<style>
+/* VOICE: 조용한 계기판 — 말수가 적고, 밤새 켜 둬도 눈에 거슬리지 않는 책상 위 시계.
+   IDEA: 시계가 주인공, 날씨와 메모는 곁눈으로 읽는 보조 정보. 밤에는 시계와 다음 메모만 남긴다.
+   PICTURE: 먹빛 유리판 위에 큰 숫자가 떠 있고, 가는 선 아래로 작은 글씨가 가지런히 놓인 계기판.
+   COLOUR: 거의 검은 바탕에 따뜻한 호박색 포인트 하나. 대기질 등급색만 예외로 쓴다.
+   TYPE: IBM Plex Sans KR(없으면 시스템 한글 산세리프), 모든 숫자는 tabular-nums, 시계만 가볍고 크게.
+   LAYOUT: 세로는 시계 → 날씨 → D-day → 메모, 가로는 왼쪽 시계·D-day / 오른쪽 날씨·메모. */
+*{box-sizing:border-box;margin:0}
+:root{--bg:#0a0b0d;--panel:#14161a;--line:#25282e;--ink:#ece9e3;--dim:#948f87;--accent:#f2b84b;--on-accent:#1a1204;
+  --sun:#f2b84b;--cloud:#a9afb7;--rain:#6fb2ff;--moon:#d9dde6;--g0:#5aa9ff;--g1:#4cc38a;--g2:#ff8a4c;--g3:#ff5c5c;
+  --up:var(--g3);--down:var(--g0);--clock:min(27vw,15vh);color-scheme:dark}
+:root[data-night]{--bg:#050504;--panel:#0b0a08;--line:#14120f;--ink:#6e675d;--dim:#4d483f;--accent:#6e675d;--on-accent:#050504;
+  --sun:#6e675d;--cloud:#4d483f;--rain:#4d483f;--moon:#6e675d}
+html,body{height:100%}
+html{font-size:clamp(15px,1.2vmin + 8.5px,20px);background:var(--bg)}
+body{color:var(--ink);overflow-x:hidden;overflow-y:auto;font-variant-numeric:tabular-nums;
+  font-family:"IBM Plex Sans KR",system-ui,"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+  -webkit-tap-highlight-color:transparent}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.dim{color:var(--dim)}
+.btn{min-height:44px;min-width:44px;padding:0 .9rem;border:1px solid var(--line);background:transparent;border-radius:.6rem;font-size:.9rem;cursor:pointer}
+.btn[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.btn.solid{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:500}
+.btns{display:flex;flex-wrap:wrap;gap:.5rem}
+input[type=text],input[type=search],input[type=date],input[type=password]{min-height:44px;font-size:max(16px,1rem);padding:0 .7rem;
+  background:var(--bg);border:1px solid var(--line);border-radius:.6rem;min-width:0}
+
+/* 하늘 배경: 5분 이상 간격으로 색을 바로 적용한다. 날씨 무늬는 정적이다. */
+#sky{--sa:#0a0b0d;--sb:#0a0b0d;--pat:150,190,255;position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,var(--sa),var(--sb))}
+#sky::before,#sky::after{content:"";position:absolute;inset:0;opacity:0}
+#sky::before{background:repeating-linear-gradient(104deg,rgba(var(--pat),.055) 0 1px,transparent 1px 15px)}
+#sky::after{background:radial-gradient(rgba(var(--pat),.09) 1.3px,transparent 1.8px) 0 0/28px 28px,radial-gradient(rgba(var(--pat),.09) 1.3px,transparent 1.8px) 14px 14px/28px 28px}
+#sky[data-wx=rain]::before,#sky[data-wx=snow]::after{opacity:1}
+:root[data-night] #sky{display:none}
+#quote[data-c=us]{--up:var(--g1);--down:var(--g3)}
+
+#app{position:relative;padding:1.3rem;gap:1rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.col{display:contents}
+#tools{order:0;transition:opacity 1s,visibility 0s}#clock{order:1}#wx{order:2}#dday,#quote{order:3}#todo{order:4}
+#tools .btn{flex:1 1 auto}
+#tools.idle{opacity:0;visibility:hidden;pointer-events:none;transition:opacity 1s,visibility 0s 1s}
+#note{font-size:.85rem;margin-top:.5rem}
+
+#clock{margin:auto 0;display:flex;flex-direction:column;padding:.4rem 0}
+.time{display:flex;align-items:flex-end;gap:.5rem;line-height:1;white-space:nowrap}
+#hm{font-size:var(--clock);font-weight:300;letter-spacing:-.02em;line-height:.95}
+.sub{display:flex;flex-direction:column;align-items:flex-start;gap:.15em;font-size:calc(var(--clock)*.2);line-height:1;padding-bottom:.1em}
+#sec{color:var(--accent);font-weight:400}
+#ampm:empty{display:none}
+#date{font-size:1.5rem;margin-top:.7rem;color:var(--ink)}
+#next{display:none;margin-top:1.5rem;text-align:center}
+#next small{display:block;font-size:.9rem;color:var(--dim)}
+#next b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-weight:400;font-size:calc(var(--clock)*.26);line-height:1.2;overflow-wrap:anywhere}
+
+#dday{display:flex;flex-wrap:wrap;gap:.6rem 1.6rem}
+.dd{display:flex;align-items:baseline;gap:.6rem}
+.dl{font-size:1.7rem;font-weight:500;color:var(--accent)}
+.dn{color:var(--dim);font-size:.95rem;overflow-wrap:anywhere}
+
+#quote{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .8rem;border-top:1px solid var(--line);padding-top:.5rem;font-size:1rem}
+#qs{font-weight:500}
+#qp{font-size:1.5rem;font-weight:500}
+#qc{font-weight:500}
+#qc[data-d=up]{color:var(--up)}#qc[data-d=down]{color:var(--down)}#qc[data-d=flat]{color:var(--dim)}
+#qm{color:var(--dim);font-size:.85rem}
+
+#wx{border-top:1px solid var(--line);padding-top:.8rem}
+.wxhead{display:flex;justify-content:space-between;gap:1rem;font-size:.85rem;color:var(--dim)}
+#wxPlace{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wxUpd{flex:none}
+#wxAge{font-size:.8rem}
+#wxErr{font-size:.85rem;margin-top:.4rem}
+#wxBody{margin-top:.6rem}
+.now{display:flex;align-items:center;gap:1rem}
+.wi{width:2rem;height:2rem;display:block}
+.now .wi{width:4.6rem;height:4.6rem}
+.wi .c{fill:var(--cloud);stroke:var(--bg);stroke-width:1.5}
+.wi .s,.wi .b{fill:var(--sun)}
+.wi .sl{stroke:var(--sun);stroke-width:2.5;stroke-linecap:round}
+.wi .m{fill:var(--moon)}
+.wi .rl{stroke:var(--rain);stroke-width:2.8;stroke-linecap:round}
+.wi .sn{fill:var(--ink)}
+.wi .f{stroke:var(--cloud);stroke-width:2.8;stroke-linecap:round}
+#temp{font-size:4.2rem;font-weight:300;line-height:1}
+.meta{display:grid;gap:.1rem;color:var(--dim);font-size:.95rem}
+.meta b{color:var(--ink);font-weight:500;font-size:1.15rem}
+.now+#tip{margin-top:.4rem}
+#tip,#dust{font-size:.9rem}
+.info-row{display:flex;align-items:baseline;gap:.5rem;min-width:0;line-height:1.45}
+.info-row+.info-row{margin-top:.12rem}
+.info-label{flex:none;width:3.1rem;text-align:center;font-size:.72rem;color:var(--dim);background:var(--panel);border:1px solid var(--line);border-radius:.25rem;line-height:1.5}
+.info-value{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dust{margin-top:.3rem;color:var(--dim)}
+#nightHint{display:none;margin-top:1.3rem;font-size:.85rem;color:var(--dim)}
+:root[data-night] #nightHint{display:block}
+#dust[data-g="2"]{color:var(--g2)}#dust[data-g="3"]{color:var(--g3)}
+.chips{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+.chip{--gc:var(--dim);display:flex;align-items:center;gap:.45rem;min-height:2.2rem;padding:0 .8rem;border:1px solid var(--gc);border-radius:2rem;font-size:.9rem}
+.chip[data-g="0"]{--gc:var(--g0)}.chip[data-g="1"]{--gc:var(--g1)}.chip[data-g="2"]{--gc:var(--g2)}.chip[data-g="3"]{--gc:var(--g3)}
+.chip i{width:.6rem;height:.6rem;border-radius:50%;background:var(--gc)}
+.chip em{font-style:normal;color:var(--gc);font-weight:500}
+.hours{display:flex;overflow-x:auto;scrollbar-width:none;margin-top:.8rem;border-top:1px solid var(--line);padding-top:.6rem}
+.hr{flex:1 0 5rem;display:flex;flex-direction:column;align-items:center;gap:.2rem;font-size:.85rem;color:var(--dim);white-space:nowrap}
+.hr b{font-weight:500;color:var(--ink);font-size:1rem}
+.hr .wi{width:1.9rem;height:1.9rem}
+.hr .rain{color:var(--rain)}
+.days{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-top:.8rem;border-top:1px solid var(--line);padding-top:.6rem}
+.day{display:flex;flex-direction:column;align-items:center;gap:.2rem;font-size:.9rem;color:var(--dim)}
+.day b{font-weight:500;color:var(--ink)}
+
+#todo{border-top:1px solid var(--line);padding-top:.8rem;display:flex;flex-direction:column;min-height:14rem;flex:1}
+dialog h2,dialog h3{font-size:1.05rem;font-weight:500}
+#clearDone{flex:none;font-size:.8rem;padding:0 .6rem;white-space:nowrap;color:var(--dim)}
+#listMsg{flex:none;font-size:.7rem;color:var(--dim);line-height:1.2}
+#addForm{display:flex;gap:.5rem;margin:.5rem 0}
+#addForm input{flex:1;min-width:0;width:0}
+#list{list-style:none;padding:0;overflow-y:auto;overflow-x:hidden;flex:1;min-height:0}
+#list li{display:flex;align-items:center;min-height:48px;box-shadow:inset 0 -1px var(--line)}
+#list .tx{flex:1;min-width:0;min-height:44px;overflow-wrap:anywhere;padding:.3rem 0;line-height:1.25;text-align:left;background:none;border:0;cursor:text}
+#list button.tx span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;max-height:3.75em;white-space:pre-wrap}
+#list textarea.tx{resize:none;line-height:1.25;font-size:max(16px,1rem);field-sizing:content;min-height:44px;max-height:calc(3.75em + .6rem + 2px);overflow-y:auto;padding:.3rem;background:var(--panel);border:1px solid var(--accent);border-radius:.4rem}
+#list .done button.tx{color:var(--dim);text-decoration:line-through;opacity:.7}
+.chk,.del{width:44px;height:44px;flex:none;background:none;border:0;cursor:pointer;display:grid;place-items:center}
+.chk::before{content:"";width:1.4rem;height:1.4rem;border:2px solid var(--dim);border-radius:50%}
+.chk[aria-checked=true]::before{background:var(--accent);border-color:var(--accent)}
+.del{font-size:1.5rem;color:var(--dim)}
+.rep{min-width:44px;height:44px;flex:none;padding:0 .5rem;background:none;border:1px solid transparent;border-radius:.5rem;color:var(--dim);font-size:.8rem;cursor:pointer}
+.rep[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+
+#frame{position:fixed;inset:0;z-index:30;background:#000}
+#frame.dismissed{background:transparent}
+#frame.dismissed>*{visibility:hidden}
+#frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity 1.6s ease}
+#frame img.on{opacity:1}
+#fInfo{position:absolute;right:1.2rem;bottom:1rem;padding:.35rem .9rem;border-radius:.8rem;background:rgba(0,0,0,.5);color:#f3efe6;font-size:1.3rem;text-shadow:0 1px 3px #000}
+#toast{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);display:flex;align-items:center;gap:.8rem;padding:.3rem .5rem .3rem 1.1rem;
+  background:var(--ink);color:var(--bg);border-radius:.8rem;z-index:5;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+#toast .btn{border-color:var(--bg);color:var(--bg)}
+
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:1rem;padding:1.2rem;
+  width:min(36rem,calc(100vw - 1.5rem));max-height:calc(100vh - 1.5rem);max-height:calc(100dvh - 1.5rem);overflow:auto;margin:auto}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+dialog section{margin-top:1.2rem}
+dialog h3{margin-bottom:.5rem}
+dialog p{font-size:.9rem;color:var(--dim);margin-bottom:.5rem}
+.seg{position:relative}
+.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg span{display:grid;place-items:center;min-height:44px;padding:0 .9rem;border:1px solid var(--line);border-radius:.6rem;font-size:.9rem}
+.seg input:checked+span{border-color:var(--accent);color:var(--accent)}
+.seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:.5rem;align-items:center;margin-top:.5rem}
+.row input[type=text]{flex:1}
+label.btn{display:inline-grid;place-items:center;cursor:pointer}
+dialog>section:last-child{position:sticky;bottom:0;background:var(--panel);padding:.6rem 0 0}
+#photoMsg{margin-top:.5rem}
+#geoRes{list-style:none;padding:0;margin-top:.5rem;display:grid;gap:.4rem}
+#geoRes .btn{width:100%;text-align:left}
+
+@media (orientation:landscape){
+  :root{--clock:min(15.5vw,34vh)}
+  #app{display:grid;grid-template-columns:1.2fr 1fr;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+  .col{display:flex;flex-direction:column;gap:1rem;min-height:0;overflow-y:auto;scrollbar-width:none}
+  #wx,#todo{order:0}
+  #wx{border-top:0;padding-top:0}
+}
+/* Galaxy Tab A7 가로 전체화면(1000x600): 시계·날씨·메모를 한 화면에 담는다 */
+@media (orientation:landscape) and (min-width:960.02px) and (max-height:640px){
+  html{font-size:16.5px}
+  :root{--clock:min(16.4vw,34vh)}
+  #app{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1.2rem;padding:1rem}
+  #date{font-size:2.2rem;margin-top:.5rem}
+  .dl{font-size:2.6rem}.dn{font-size:1.3rem}
+  .col.r{gap:.5rem;line-height:1.25}
+  .wxhead{font-size:.9rem}
+  #wxBody{margin-top:.3rem}
+  .now .wi{width:3.8rem;height:3.8rem}
+  #temp{font-size:3.6rem}
+  .chips{margin-top:.3rem}
+  .chip{font-size:.95rem}
+  .hours{margin-top:.4rem;padding-top:.3rem}
+  .hr{flex-basis:4.4rem;display:grid;grid-template-columns:1fr auto;gap:.1rem .25rem;padding:0 .4rem;justify-items:center}
+  .hr .wi{width:1.25rem;height:1.25rem}
+  .days{margin-top:.4rem;padding-top:.4rem}
+  #wx.both-advisories .days{display:none}
+  .day{display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;column-gap:.5rem;font-size:.9rem}
+  .day>span:nth-child(2){grid-row:1/4;grid-column:1}
+  .day>:not(:nth-child(2)){grid-column:2}
+  .day .wi{width:2.2rem;height:2.2rem}
+  #wx{flex:none}
+  #todo{min-height:0;padding-top:.3rem}
+  #addForm{flex:none;margin:0 0 .3rem}
+  #tools{height:0;position:relative;z-index:2}
+  #list li{min-height:44px}
+  #toast{left:1.5rem;transform:none}
+}
+:root[data-night] #app{display:flex;justify-content:center}
+:root[data-night] .col.l{display:contents}
+:root[data-night] #tools{position:absolute;top:1.3rem;left:1.3rem;right:1.3rem;height:auto}
+:root[data-night] .col.r,:root[data-night] #wx,:root[data-night] #dday,:root[data-night] #quote,:root[data-night] #date{display:none}
+:root[data-night] #tools{opacity:.35}
+:root[data-night] #tools.idle{opacity:0}
+:root[data-night] .col,:root[data-night] #app{overflow:hidden}
+:root[data-night] #clock{margin:0;align-self:center;width:max-content;max-width:100%;align-items:center;text-align:center}
+:root[data-night] #next{display:block;max-width:calc(100vw - 96px)}
+:root[data-night] #next b{font-size:min(calc(var(--clock)*.26),6vh)}
+@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="sky" data-wx="clear" aria-hidden="true"></div>
+<main id="app">
+  <div class="col l">
+    <div id="tools">
+      <div class="btns">
+        <button class="btn" id="fsBtn" type="button">전체화면</button>
+        <button class="btn" id="nightBtn" type="button">지금 야간</button>
+        <button class="btn" id="setBtn" type="button">설정</button>
+      </div>
+      <p id="note" class="dim" role="status" hidden></p>
+    </div>
+    <section id="clock" aria-label="시계">
+      <div class="time"><span id="hm">--:--</span><span class="sub"><span id="ampm"></span><span id="sec">00</span></span></div>
+      <p id="date"></p>
+      <p id="next"><small>메모</small><b></b></p>
+      <p id="nightHint">화면을 누르면 깨어나요</p>
+    </section>
+    <section id="dday" aria-label="D-day"></section>
+    <section id="quote" aria-label="주식 시세"><b id="qs"></b><span id="qp"></span><span id="qc"></span><span id="qm"></span></section>
+  </div>
+  <div class="col r">
+    <section id="wx" aria-label="날씨">
+      <div class="wxhead"><span id="wxPlace"></span><span id="wxUpd"></span></div>
+      <p id="wxErr" class="dim" role="status" hidden></p>
+      <div id="wxBody" hidden>
+        <div class="now">
+          <span id="wxIcon"></span>
+          <span id="temp"></span>
+          <div class="meta"><b id="cond"></b><span id="feels"></span><span id="hl"></span><span id="wxAge" hidden></span></div>
+        </div>
+        <div id="tip">
+          <p class="info-row"><span class="info-label">옷차림</span><span class="info-value" id="wear"></span></p>
+          <p class="info-row" id="umbrellaRow" hidden><span class="info-label">우산</span><span class="info-value" id="umbrella"></span></p>
+        </div>
+        <div class="chips" id="air">
+          <span class="chip" id="pm10"><i></i>미세먼지 <b></b><em></em></span>
+          <span class="chip" id="pm25"><i></i>초미세먼지 <b></b><em></em></span>
+        </div>
+        <p id="dust" class="info-row" hidden><span class="info-label">예보</span><span class="info-value" id="dustText"></span></p>
+        <div id="hours" class="hours" aria-label="앞으로 12시간 예보"></div>
+        <div id="days" class="days" aria-label="앞으로 3일 예보"></div>
+      </div>
+    </section>
+    <section id="todo" aria-label="메모">
+      <form id="addForm"><input id="addIn" type="text" maxlength="500" placeholder="메모 입력" aria-label="메모 입력" autocomplete="off"><button class="btn" id="clearDone" type="button" hidden>완료 지우기 (0)</button><button class="btn solid" type="submit">추가</button></form>
+      <p id="listMsg" role="status" hidden></p>
+      <ul id="list" aria-label="메모 목록"></ul>
+    </section>
+  </div>
+</main>
+
+<div id="frame" hidden><img alt=""><img alt=""><div id="fInfo"><span id="fClock"></span> <span id="fTemp"></span></div></div>
+
+<div id="toast" role="status" hidden><span></span><button class="btn" id="undoBtn" type="button">되돌리기</button></div>
+
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <h2 id="dlgTitle">설정</h2>
+  <section>
+    <h3>위치</h3>
+    <p>현재 위치: <b id="curPlace"></b></p>
+    <div class="btns" id="presets"></div>
+    <form class="row" id="geoForm"><input id="geoQ" type="search" placeholder="도시 검색 (영문, 예: Chuncheon)" aria-label="도시 검색" autocomplete="off"><button class="btn" type="submit">검색</button></form>
+    <p id="geoMsg"></p>
+    <ul id="geoRes"></ul>
+  </section>
+  <section>
+    <h3>시간 표시</h3>
+    <div class="btns">
+      <label class="seg"><input type="radio" name="h12" value="0"><span>24시간</span></label>
+      <label class="seg"><input type="radio" name="h12" value="1"><span>12시간 (오전/오후)</span></label>
+    </div>
+  </section>
+  <section>
+    <h3>화면 켜두기</h3>
+    <div class="btns">
+      <label class="seg"><input type="radio" name="wake" value="1"><span>켜기</span></label>
+      <label class="seg"><input type="radio" name="wake" value="0"><span>끄기</span></label>
+    </div>
+    <p id="wakeMsg" role="status" style="margin-top:.5rem" hidden></p>
+  </section>
+  <section>
+    <h3>야간 모드</h3>
+    <div class="btns" role="group" aria-label="야간 모드">
+      <label class="seg"><input type="radio" name="night" value="auto"><span>자동</span></label>
+      <label class="seg"><input type="radio" name="night" value="off"><span>끄기</span></label>
+    </div>
+    <p style="margin-top:.5rem">자동: 일몰 1시간 뒤부터 일출 30분 전까지, 3분간 안 만지면 켜져요(설정 창에서는 10분). 화면을 누르면 60초 동안 깨어 있고, 다시 만지면 60초가 새로 시작돼요.</p>
+    <p>처음 열 때는 항상 일반 화면이에요. 일출·일몰 정보가 없으면 22:00–07:00를 써요. ‘지금 야간’은 다음 터치까지 바로 켜요.</p>
+  </section>
+  <section>
+    <h3>D-day (최대 3개)</h3>
+    <div id="ddRows"></div>
+  </section>
+  <section>
+    <h3>사진 액자</h3>
+    <p>화면을 한동안 만지지 않으면 낮에 사진이 돌아가며 나와요. 야간 모드에서는 나오지 않아요. 사진은 줄여서 이 기기에만 저장돼요.</p>
+    <div class="btns">
+      <label class="btn" id="photoLbl">사진 고르기<input id="photoIn" type="file" accept="image/*" multiple hidden></label>
+      <button class="btn" id="photoPrev" type="button">미리보기</button>
+      <button class="btn" id="photoDel" type="button">모두 삭제</button>
+    </div>
+    <p id="photoMsg" role="status"></p>
+    <p>시작까지 안 만지는 시간</p>
+    <div class="btns">
+      <label class="seg"><input type="radio" name="fmin" value="0"><span>끄기</span></label>
+      <label class="seg"><input type="radio" name="fmin" value="5"><span>5분</span></label>
+      <label class="seg"><input type="radio" name="fmin" value="10"><span>10분</span></label>
+      <label class="seg"><input type="radio" name="fmin" value="30"><span>30분</span></label>
+    </div>
+    <p style="margin-top:.7rem">사진 넘기는 간격</p>
+    <div class="btns">
+      <label class="seg"><input type="radio" name="fsec" value="10"><span>10초</span></label>
+      <label class="seg"><input type="radio" name="fsec" value="20"><span>20초</span></label>
+      <label class="seg"><input type="radio" name="fsec" value="30"><span>30초</span></label>
+      <label class="seg"><input type="radio" name="fsec" value="60"><span>60초</span></label>
+    </div>
+  </section>
+  <section>
+    <h3>주식 시세 (Finnhub)</h3>
+    <p>finnhub.io에서 받은 무료 API 키를 넣으면 시세가 나와요. 키는 이 기기에만 저장돼요.</p>
+    <div class="row"><input id="finKey" type="password" placeholder="API 키" aria-label="Finnhub API 키" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" id="finShow" type="button" aria-pressed="false">보기</button></div>
+    <div class="row"><input id="finSym" type="text" maxlength="12" placeholder="종목 (예: TQQQ)" aria-label="종목 기호" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+    <p style="margin-top:.7rem">등락 색</p>
+    <div class="btns">
+      <label class="seg"><input type="radio" name="fcol" value="kr"><span>한국식 · 상승 빨강, 하락 파랑</span></label>
+      <label class="seg"><input type="radio" name="fcol" value="us"><span>미국식 · 상승 초록, 하락 빨강</span></label>
+    </div>
+  </section>
+  <section><button class="btn solid" id="closeBtn" type="button">닫기</button></section>
+</dialog>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const p2 = n => String(n).padStart(2, '0');
+// 요소 생성 헬퍼: 외부/사용자 값은 항상 textContent로만 넣는다.
+const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// 저장소는 막혀 있어도(try/catch) 화면이 떠야 한다.
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('desk.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('desk.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+};
+
+const PLACES = [['서울', 37.5665, 126.9780], ['부산', 35.1796, 129.0756], ['인천', 37.4563, 126.7052], ['대구', 35.8714, 128.6014],
+  ['대전', 36.3504, 127.3845], ['광주', 35.1595, 126.8526], ['울산', 35.5384, 129.3114], ['수원', 37.2636, 127.0286], ['제주', 33.4996, 126.5312]];
+const WMO = {0:['맑음','clear'],1:['대체로 맑음','clear'],2:['구름 조금','partly'],3:['흐림','cloud'],45:['안개','fog'],48:['짙은 안개','fog'],
+  51:['약한 이슬비','rain'],53:['이슬비','rain'],55:['강한 이슬비','rain'],56:['약한 어는 이슬비','rain'],57:['어는 이슬비','rain'],
+  61:['약한 비','rain'],63:['비','rain'],65:['강한 비','rain'],66:['약한 어는 비','rain'],67:['어는 비','rain'],
+  71:['약한 눈','snow'],73:['눈','snow'],75:['강한 눈','snow'],77:['싸락눈','snow'],80:['약한 소나기','rain'],81:['소나기','rain'],82:['강한 소나기','rain'],
+  85:['약한 소나기눈','snow'],86:['강한 소나기눈','snow'],95:['뇌우','thunder'],96:['우박 동반 뇌우','thunder'],99:['강한 우박 동반 뇌우','thunder']};
+const GRADES = ['좋음', '보통', '나쁨', '매우나쁨'];
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+
+const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, night: 'auto', wake: true,
+  finKey: '', finSym: 'TQQQ', finColor: 'kr', frameMin: 10, frameSec: 20,
+  dday: [{ name: '크리스마스', date: '2026-12-25' }, { name: '', date: '' }, { name: '', date: '' }] }, store.get('settings', {}));
+S.dday = Array.from({ length: 3 }, (_, i) => {
+  const x = Array.isArray(S.dday) && S.dday[i];
+  return { name: x && typeof x.name === 'string' ? x.name : '', date: x && typeof x.date === 'string' ? x.date : '' };
+});
+if (!['auto', 'off'].includes(S.night)) S.night = 'auto';
+if (typeof S.h12 !== 'boolean') S.h12 = false;
+if (typeof S.wake !== 'boolean') S.wake = true;
+if (!Number.isFinite(S.lat) || !Number.isFinite(S.lon) || Math.abs(S.lat) > 90 || Math.abs(S.lon) > 180) {
+  S.lat = 37.5665; S.lon = 126.9780; S.place = '서울';
+}
+if (typeof S.place !== 'string') S.place = '선택한 위치';
+const SYM = /^[A-Z0-9.:-]{1,12}$/;
+S.finKey = typeof S.finKey === 'string' ? S.finKey.trim() : '';
+S.finSym = typeof S.finSym === 'string' && SYM.test(S.finSym.trim().toUpperCase()) ? S.finSym.trim().toUpperCase() : 'TQQQ';
+if (!['kr', 'us'].includes(S.finColor)) S.finColor = 'kr';
+if (![0, 5, 10, 30].includes(S.frameMin)) S.frameMin = 10;
+if (![10, 20, 30, 60].includes(S.frameSec)) S.frameSec = 20;
+const NIGHT_FROM = 22 * 60, NIGHT_TO = 7 * 60;
+
+// ---------- 순수 계산 ----------
+// 시각 표기: 24시간이면 "07", 12시간이면 오전/오후 + "7"
+const clock12 = (hr, on) => on ? { ap: hr < 12 ? '오전' : '오후', n: String(hr % 12 || 12) } : { ap: '', n: p2(hr) };
+// 환경부 등급 0..3 (소수는 반올림해서 정수 구간표에 맞춘다)
+const grade = (v, cuts) => { const r = Math.round(v); return r <= cuts[0] ? 0 : r <= cuts[1] ? 1 : r <= cuts[2] ? 2 : 3; };
+// 로컬 날짜 문자열 YYYY-MM-DD (toISOString은 UTC라 쓰지 않는다)
+const ymd = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const hourText = hr => { const t = clock12(hr, S.h12); return (t.ap ? t.ap + ' ' : '') + (S.h12 ? t.n : +t.n) + '시'; };
+const mix = (x, y, f) => x.map((v, i) => v + (y[i] - v) * f);
+// D-day: 로컬 날짜끼리만 비교 (문자열을 Date로 파싱하지 않는다)
+function ddayLabel(str, now) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str || '');
+  if (!m) return null;
+  const diff = Math.round((new Date(+m[1], m[2] - 1, +m[3]) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  return diff > 0 ? 'D-' + diff : diff === 0 ? 'D-DAY' : 'D+' + (-diff);
+}
+
+// ---------- 날씨 아이콘 (인라인 SVG) ----------
+const CLOUD = '<path class="c" d="M15 37a8 8 0 0 1-1-16 11 11 0 0 1 21-2 9 9 0 0 1 1 18z"/>';
+const RAYS = [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a);
+  return `<line class="sl" x1="${(24 + 12 * c).toFixed(1)}" y1="${(24 + 12 * s).toFixed(1)}" x2="${(24 + 17 * c).toFixed(1)}" y2="${(24 + 17 * s).toFixed(1)}"/>`; }).join('');
+const SUN = '<circle class="s" cx="24" cy="24" r="8"/>' + RAYS;
+const MOON = '<path class="m" d="M31 9.5A15 15 0 1 0 38.5 31 12 12 0 0 1 31 9.5z"/>';
+function icon(kind, day) {
+  const body = {
+    clear: day ? SUN : MOON,
+    partly: `<g transform="translate(1 1) scale(.7)">${day ? SUN : MOON}</g><g transform="translate(5 4)">${CLOUD}</g>`,
+    cloud: CLOUD,
+    rain: `<g transform="translate(0 -4)">${CLOUD}</g><path class="rl" d="M16 38l-3 7M24 38l-3 7M32 38l-3 7"/>`,
+    snow: `<g transform="translate(0 -4)">${CLOUD}</g><circle class="sn" cx="15" cy="40" r="2"/><circle class="sn" cx="24" cy="44" r="2"/><circle class="sn" cx="33" cy="40" r="2"/>`,
+    thunder: `<g transform="translate(0 -5)">${CLOUD}</g><path class="b" d="M26 30l-8 10h5l-2 7 10-11h-5z"/>`,
+    fog: `<g transform="translate(0 -6)">${CLOUD}</g><path class="f" d="M11 34h26M15 39h24M11 44h20"/>`
+  }[kind];
+  return `<svg class="wi" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
+}
+
+// ---------- 설정 반영 ----------
+// 오늘 일출·일몰(자정부터의 분). 예보가 없거나 값이 이상하면 null
+function sunToday(now) {
+  const dl = wx && wx.f.daily, i = dl && [dl.time, dl.sunrise, dl.sunset].every(Array.isArray) ? dl.time.indexOf(ymd(now)) : -1;
+  if (i < 0) return null;
+  const mins = v => { const m = /T(\d\d):(\d\d)$/.exec(v); return m ? +m[1] * 60 + +m[2] : NaN; };
+  const rise = mins(dl.sunrise[i]), set = mins(dl.sunset[i]);
+  return rise < set ? { rise, set } : null;
+}
+// 야간 모드: 일몰 60분 뒤 ~ 일출 30분 전. 일출·일몰이 없으면 고정 22:00–07:00
+function applyNight(now) {
+  const sun = sunToday(now), m = now.getHours() * 60 + now.getMinutes();
+  const f = sun ? sun.set + 60 : NIGHT_FROM, t = sun ? sun.rise - 30 : NIGHT_TO;
+  const inRange = f === t ? false : f < t ? (m >= f && m < t) : (m >= f || m < t);
+  const ms = now.getTime();
+  if (lastTouch > ms) lastTouch = ms;
+  if (!inRange) nightWoken = false;
+  const night = manualNight || (S.night === 'auto' && inRange && ms - lastTouch >= (dlg.open ? 6e5 : nightWoken ? 6e4 : 18e4));
+  const wasNight = document.documentElement.hasAttribute('data-night');
+  document.documentElement.toggleAttribute('data-night', night);
+  if (night && frameOn) stopFrame();
+  if (wasNight !== night) {
+    if (night) {
+      if (dlg.open) dlg.close();
+      // 액자와 같은 투명 덮개가 첫 터치의 초점·click을 대신 받는다.
+      clearTimeout(frameDismissTimer); frame.classList.add('dismissed'); frame.hidden = false;
+    } else {
+      nextQuote = 0;
+      stopFrame();
+    }
+  }
+}
+// 하늘색: 일출·일몰 기준 시간대 색을 이어 붙이고(새벽→낮→노을→밤), 지금 날씨의 색조를 살짝 섞는다
+const SKY = { n: [[5, 6, 10], [8, 9, 13]], dawn: [[16, 22, 36], [38, 28, 30]], day: [[14, 18, 24], [22, 27, 34]], dusk: [[22, 18, 36], [46, 29, 26]] };
+// 날씨별 [색, 농도]
+const TINT = { cloud: [[120, 128, 142], .05], rain: [[50, 100, 170], .10], thunder: [[80, 60, 140], .10],
+  snow: [[150, 170, 200], .05], fog: [[150, 150, 150], .05] };
+let lastSky = -Infinity;
+function applySky(now) {
+  const ms = now.getTime();
+  if (ms >= lastSky && ms - lastSky < 3e5) return;
+  lastSky = ms;
+  const P = SKY, sun = sunToday(now);
+  const rise = sun ? sun.rise : 390, set = sun ? sun.set : 1110, m = now.getHours() * 60 + now.getMinutes();
+  const keys = [[rise - 90, 'n'], [rise + 10, 'dawn'], [rise + 120, 'day'], [set - 120, 'day'], [set - 5, 'dusk'], [set + 60, 'n']];
+  const i = keys.findIndex(k => m < k[0]);
+  let top = P.n[0], bot = P.n[1];
+  if (i > 0) { const [a, b] = [keys[i - 1], keys[i]], f = (m - a[0]) / (b[0] - a[0]); top = mix(P[a[1]][0], P[b[1]][0], f); bot = mix(P[a[1]][1], P[b[1]][1], f); }
+  const kind = wx && Date.now() - wx.t <= 3 * 36e5 ? (WMO[wx.f.current.weather_code] || [0, 'cloud'])[1] : 'clear', tint = TINT[kind];
+  if (tint) { const [c, a] = tint; top = mix(top, c, a); bot = mix(bot, c, a); }
+  const sky = $('#sky'), rgb = c => `rgb(${c.map(Math.round)})`;
+  sky.style.setProperty('--sa', rgb(top)); sky.style.setProperty('--sb', rgb(bot));
+  sky.dataset.wx = kind === 'thunder' ? 'rain' : kind;
+}
+function renderDday() {
+  const box = $('#dday'), now = new Date();
+  box.textContent = '';
+  for (const x of S.dday) {
+    const label = ddayLabel(x.date, now);
+    if (!label) continue;
+    const row = h('div', 'dd');
+    row.append(h('span', 'dl', label), h('span', 'dn', x.name || '이름 없음'));
+    box.append(row);
+  }
+  box.hidden = !box.children.length;
+}
+function applyAll() {
+  const now = new Date();
+  applyNight(now); applySky(now); renderDday(); renderWeather(); renderQuote();
+}
+
+// ---------- 시계 ----------
+let lastMin = -1;
+// 한 단계가 값 하나 때문에 던져도 나머지와 다음 tick은 계속 돈다
+const run = (now, ...fns) => { for (const fn of fns) try { fn(now); } catch (e) {} };
+function tick() {
+  setTimeout(tick, 1005 - Date.now() % 1000);
+  const d = new Date(), t = clock12(d.getHours(), S.h12);
+  $('#hm').textContent = t.n + ':' + p2(d.getMinutes());
+  $('#ampm').textContent = t.ap;
+  $('#sec').textContent = p2(d.getSeconds());
+  run(d, idleCheck, fetchDue);
+  if (Math.floor(d.getTime() / 60000) !== lastMin) {
+    lastMin = Math.floor(d.getTime() / 60000);
+    $('#date').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일`;
+    // requestWake: 시스템이 화면 켜두기를 풀었으면 1분 안에 다시 켠다.
+    run(d, applyNight, applySky, rollTodos, renderDday, renderWeather, renderQuote, requestWake);
+    // 늘 켜 둔 앱은 새로 열리지 않으므로 매일 04:00, 10분 이상 손대지 않았을 때 한 번 새로고침해 새 버전을 받는다.
+    if (d.getHours() === 4 && d.getMinutes() === 0 && Date.now() - lastTouch > 6e5 && navigator.onLine && !editing && !dlg.open) location.reload();
+  }
+}
+
+// ---------- 날씨 ----------
+let wx = store.get('wx', null);
+if (wx && (wx.lat !== S.lat || wx.lon !== S.lon || !Number.isFinite(wx.t) || !wx.f || !wx.f.current ||
+  !['time', 'temperature_2m', 'precipitation_probability', 'weather_code'].every(k => wx.f.hourly && Array.isArray(wx.f.hourly[k])) ||
+  !['time', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_probability_max', 'weather_code'].every(k => wx.f.daily && Array.isArray(wx.f.daily[k])) ||
+  !wx.f.hourly.time.every(t => typeof t === 'string') || !wx.f.daily.time.every(t => typeof t === 'string'))) wx = null;
+// 갱신 일정: 매시 5분 + 0~60초 지터(방금 받았으면 10분 안쪽 슬롯은 건너뜀), 실패하면 2→4→8→…→30분 간격으로 물러난다
+const nextSlot = t => { const d = new Date(t); d.setMinutes(5, 0, 0); if (d.getTime() <= t + 6e5) d.setHours(d.getHours() + 1); return d.getTime() + Math.random() * 6e4; };
+if (wx && wx.t > Date.now() + 6e5) wx.t = 0;
+if (wx && wx.at > Date.now() + 6e5) wx.at = 0;
+let nextWx = wx && wx.t && (!wx.a || wx.at) ? nextSlot(wx.t) : 0, fails = 0, lastFetchCheck = Date.now();
+const weatherPending = new Set();
+
+async function getJson(url) {
+  const ctl = new AbortController(), id = setTimeout(() => ctl.abort(), 15000);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(id); }
+}
+async function fetchWeather() {
+  const { lat, lon } = S, key = lat + ',' + lon;
+  if (weatherPending.has(key)) return;
+  weatherPending.add(key);
+  try {
+    const [f, air] = await Promise.all([
+      getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=Asia%2FSeoul&forecast_days=4`).catch(() => null),
+      getJson(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=pm10,pm2_5&hourly=pm10,pm2_5&forecast_days=2&timezone=Asia%2FSeoul`)
+        .then(a => ({ a, t: Date.now() })).catch(() => null)
+    ]);
+    if (lat !== S.lat || lon !== S.lon) return; // 성공·실패 모두 현재 위치 요청만 반영
+    if (!f || !f.current || !f.hourly || !f.daily) throw new Error('bad');
+    wx = { t: Date.now(), lat, lon, f, a: air ? air.a : (wx && wx.a) || null, at: air ? air.t : (wx && wx.at) || 0 };
+    store.set('wx', wx);
+    fails = 0; nextWx = nextSlot(Date.now());
+  } catch (e) {
+    if (lat !== S.lat || lon !== S.lon) return;
+    fails++; nextWx = Date.now() + Math.min(30, 2 ** fails) * 6e4;
+  } finally { weatherPending.delete(key); }
+  run(new Date(), applyNight, applySky, renderWeather);
+}
+// 기한이 된 날씨·시세만 받는다 (1초마다, 탭에 돌아올 때)
+function fetchDue() {
+  const t = Date.now();
+  if (t < lastFetchCheck - 6e5) { nextWx = 0; nextQuote = 0; }
+  lastFetchCheck = t;
+  if (wx && (wx.t > t + 6e5 || wx.at > t + 6e5)) {
+    if (wx.t > t + 6e5) wx.t = 0;
+    if (wx.at > t + 6e5) wx.at = 0;
+    nextWx = 0;
+  }
+  if (t >= nextWx) fetchWeather();
+  if (t >= nextQuote) fetchQuote();
+}
+
+// 오늘 남은 시간(지금 시각부터 자정 전까지)의 시간별 인덱스
+function restOfToday(hourly, now) {
+  const today = ymd(now), from = `${today}T${p2(now.getHours())}:00`;
+  return hourly.time.map((t, i) => t.startsWith(today) && t >= from ? i : -1).filter(i => i >= 0);
+}
+const WEAR = [[-5, '롱패딩·두꺼운 외투'], [4, '패딩·코트'], [11, '코트·니트'], [16, '자켓·가디건'], [22, '긴팔'], [27, '반팔'], [Infinity, '민소매·반팔']];
+// 확률 50%↑ 또는 강수 0.5mm↑인 기존 12시간 창. 현재 비·눈은 미래 예보보다 우선한다.
+function umbrellaLine(f, now) {
+  const hh = f.hourly, cur = (WMO[f.current.weather_code] || [0, 'cloud'])[1];
+  if (['rain', 'thunder', 'snow'].includes(cur)) return `지금 ${cur === 'snow' ? '눈이' : '비가'} 와요 · 챙기세요`;
+  const wet = restOfToday(hh, now).slice(0, 12).find(i => hh.precipitation_probability[i] >= 50 || (Array.isArray(hh.precipitation) && hh.precipitation[i] >= 0.5));
+  if (wet == null) return '';
+  const hr = +hh.time[wet].slice(11, 13), snow = (WMO[hh.weather_code[wet]] || [0, 'rain'])[1] === 'snow';
+  return `${hr === now.getHours() ? '지금' : hourText(hr) + '쯤'} ${snow ? '눈' : '비'} 소식 · 챙기세요`;
+}
+// 미세먼지 예보: 현재 시간부터 자정까지 가장 나쁜 등급이 나쁨 이상일 때만 표시
+function dustLine(a, now) {
+  const ah = a && a.hourly;
+  if (!ah || !['time', 'pm10', 'pm2_5'].every(k => Array.isArray(ah[k])) || !ah.time.every(t => typeof t === 'string')) return null;
+  const rest = restOfToday(ah, now);
+  let best = null;
+  for (const [name, vals, cuts] of [['초미세먼지', ah.pm2_5, [15, 35, 75]], ['미세먼지', ah.pm10, [30, 80, 150]]]) {
+    const hrs = rest.filter(i => Number.isFinite(vals[i])), gs = hrs.map(i => grade(vals[i], cuts)), g = Math.max(-1, ...gs);
+    if (g > (best ? best.g : -1)) best = { name, g, hrs: hrs.filter((_, k) => gs[k] === g).map(i => +ah.time[i].slice(11, 13)) };
+  }
+  if (!best || best.g < 2) return null;
+  // 첫 연속 구간만 보여 준다
+  let s = best.hrs[0], e = s;
+  while (best.hrs.includes(e + 1)) e++;
+  const t1 = clock12(s, S.h12), t2 = clock12(e, S.h12);
+  const span = s === now.getHours() ? (e === s ? '지금' : '지금~' + hourText(e)) : s === e ? hourText(s)
+    : t1.ap && t1.ap !== t2.ap ? hourText(s) + '~' + hourText(e) : (t1.ap ? t1.ap + ' ' : '') + (S.h12 ? t1.n + '~' + t2.n : +t1.n + '~' + +t2.n) + '시';
+  return { g: best.g, text: `${span} ${best.name} ${GRADES[best.g]}` };
+}
+
+function renderWeather() {
+  $('#wxPlace').textContent = S.place;
+  const err = $('#wxErr'), body = $('#wxBody');
+  if (!wx) {
+    body.hidden = true; $('#wxUpd').textContent = '';
+    err.hidden = false; err.textContent = fails ? '인터넷 연결 후 표시돼요' : '날씨를 불러오는 중…';
+    return;
+  }
+  const { f, a } = wx, c = f.current, dl = f.daily, u = new Date(wx.t), now = new Date();
+  const today = ymd(now), updated = ymd(u);
+  const todayIndex = dl.time.indexOf(today), age = Math.max(0, now.getTime() - wx.t);
+  const stale = todayIndex < 0 || age > 3 * 36e5;
+  body.hidden = false;
+  err.hidden = !fails; err.textContent = '날씨를 불러오지 못했어요 · 마지막 값 표시 중';
+  $('#wxUpd').textContent = `업데이트 ${updated === today ? '' : updated + ' '}${p2(u.getHours())}:${p2(u.getMinutes())}`;
+  $('#wxAge').hidden = !stale;
+  $('#wxAge').textContent = (age >= 864e5 ? Math.floor(age / 864e5) + '일' : Math.max(1, Math.floor(age / 36e5)) + '시간') + ' 전 값';
+  const [txt, kind] = WMO[c.weather_code] || ['알 수 없음', 'cloud'];
+  $('#wxIcon').innerHTML = icon(kind, c.is_day === 1);
+  $('#temp').textContent = Math.round(c.temperature_2m) + '°';
+  $('#cond').textContent = txt;
+  $('#feels').textContent = '체감 ' + Math.round(c.apparent_temperature) + '°';
+  $('#hl').hidden = stale;
+  $('#hl').textContent = stale ? '' : `오늘 최고 ${Math.round(dl.temperature_2m_max[todayIndex])}° · 최저 ${Math.round(dl.temperature_2m_min[todayIndex])}°`;
+
+  const cur = a && a.current, ah = a && a.hourly;
+  const ai = ah && Array.isArray(ah.time) ? ah.time.indexOf(`${today}T${p2(now.getHours())}:00`) : -1;
+  $('#air').hidden = !a || !Number.isFinite(wx.at) || wx.at > now.getTime() + 6e5 || now.getTime() - wx.at > 3 * 36e5;
+  for (const [sel, key, cuts] of [['#pm10', 'pm10', [30, 80, 150]], ['#pm25', 'pm2_5', [15, 35, 75]]]) {
+    const v = ai >= 0 && Array.isArray(ah[key]) && Number.isFinite(ah[key][ai]) ? ah[key][ai] : cur && cur[key];
+    const chip = $(sel), ok = Number.isFinite(v);
+    const g = ok ? grade(v, cuts) : -1;
+    chip.dataset.g = g;
+    chip.querySelector('b').textContent = ok ? Math.round(v) : '-';
+    chip.querySelector('em').textContent = ok ? GRADES[g] : '';
+  }
+  const dust = $('#dust'), line = $('#air').hidden ? null : dustLine(a, now);
+  dust.hidden = !line;
+  $('#dustText').textContent = line ? line.text : '';
+  if (line) dust.dataset.g = line.g;
+  $('#tip').hidden = stale;
+  const ap = c.apparent_temperature, umbrella = stale ? '' : umbrellaLine(f, now);
+  $('#wear').textContent = Number.isFinite(ap) ? `${WEAR.find(w => ap <= w[0])[1]} (체감 ${Math.round(ap)}°)` : '체감온도 정보 없음';
+  $('#umbrellaRow').hidden = !umbrella;
+  $('#umbrella').textContent = umbrella;
+  $('#wx').classList.toggle('both-advisories', !!umbrella && !!line);
+
+  const hours = $('#hours'), nextHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1);
+  const key = `${nextHour.getFullYear()}-${p2(nextHour.getMonth() + 1)}-${p2(nextHour.getDate())}T${p2(nextHour.getHours())}:00`;
+  const hh = f.hourly, i0 = hh.time.findIndex(t => t >= key);
+  hours.textContent = ''; hours.hidden = stale || i0 < 0;
+  for (let i = i0; !stale && i >= 0 && i < Math.min(i0 + 12, hh.time.length); i++) {
+    const cell = h('div', 'hr');
+    const ico = h('span'); ico.innerHTML = icon((WMO[hh.weather_code[i]] || [0, 'cloud'])[1], hh.is_day ? hh.is_day[i] === 1 : c.is_day === 1);
+    const pop = hh.precipitation_probability[i];
+    cell.append(h('span', '', hourText(+hh.time[i].slice(11, 13))), ico, h('b', '', Math.round(hh.temperature_2m[i]) + '°'),
+      h('span', pop >= 50 ? 'rain' : '', pop == null ? '-' : pop + '%'));
+    hours.append(cell);
+  }
+
+  const days = $('#days');
+  days.textContent = ''; days.hidden = stale || todayIndex + 1 >= dl.time.length;
+  for (let i = todayIndex + 1; !stale && i <= todayIndex + 3 && i < dl.time.length; i++) {
+    const [y, m, d] = dl.time[i].split('-').map(Number), cell = h('div', 'day');
+    const ico = h('span'); ico.innerHTML = icon((WMO[dl.weather_code[i]] || [0, 'cloud'])[1], true);
+    cell.append(h('span', '', DOW[new Date(y, m - 1, d).getDay()] + '요일'), ico,
+      h('b', '', `${Math.round(dl.temperature_2m_max[i])}° / ${Math.round(dl.temperature_2m_min[i])}°`),
+      h('span', '', '강수 ' + dl.precipitation_probability_max[i] + '%'));
+    days.append(cell);
+  }
+}
+
+// ---------- 주식 시세 (Finnhub) ----------
+let quote = store.get('quote', null), quoteErr = '', quoteBusy = false, nextQuote = 0;
+if (!quote || typeof quote.sym !== 'string' || !quote.q || !['c', 'd', 'dp', 't'].every(k => Number.isFinite(quote.q[k])) || !(quote.q.c > 0)) quote = null;
+const QERR = { 401: '키를 확인해 주세요', 403: '이 종목은 쓸 수 없어요', 429: '요청이 많아 잠시 쉬어요', nosym: '종목을 찾지 못했어요' };
+// 미국 정규장(뉴욕 09:30~16:00, 월~금)인지. 서머타임은 Intl이 알아서 처리한다. 공휴일은 모른다.
+function marketOpen(now) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    .formatToParts(now).map(x => [x.type, x.value]));
+  const m = (+p.hour % 24) * 60 + +p.minute;
+  return p.weekday !== 'Sat' && p.weekday !== 'Sun' && m >= 570 && m < 960;
+}
+async function fetchQuote() {
+  const { finKey: key, finSym: sym } = S;
+  if (!key || quoteBusy || document.documentElement.hasAttribute('data-night')) return;
+  quoteBusy = true;
+  try {
+    const q = await getJson(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(sym)}&token=${encodeURIComponent(key)}`);
+    if (key !== S.finKey || sym !== S.finSym) quoteErr = '';
+    else if (!q || !Number.isFinite(q.c) || !(q.c > 0) || !Number.isFinite(q.t)) quoteErr = 'nosym';
+    else {
+      quote = { sym, q: { c: q.c, d: Number.isFinite(q.d) ? q.d : 0, dp: Number.isFinite(q.dp) ? q.dp : 0, t: q.t } };
+      store.set('quote', quote); quoteErr = '';
+    }
+  } catch (e) { if (key === S.finKey && sym === S.finSym) quoteErr = String(e.message); }
+  finally {
+    quoteBusy = false;
+    const t = Date.now();
+    // 정각·정반 +2초마다 갱신. 429는 5분 쉬고, 키 오류도 다음 30분 슬롯에 재시도한다.
+    nextQuote = key !== S.finKey || sym !== S.finSym ? 0 : quoteErr === '429' ? t + 3e5
+      : Math.floor(t / 18e5 + 1) * 18e5 + 2000;
+  }
+  run(new Date(), renderQuote);
+}
+function renderQuote() {
+  $('#quote').dataset.c = S.finColor;
+  const q = S.finKey && quote && quote.sym === S.finSym ? quote.q : null, t = q && new Date(q.t * 1000), up = q ? Math.sign(q.d) : 0;
+  $('#qs').textContent = S.finSym;
+  $('#qp').textContent = q ? '$' + q.c.toFixed(2) : '';
+  $('#qc').dataset.d = ['down', 'flat', 'up'][up + 1];
+  $('#qc').textContent = q ? `${['▼', '–', '▲'][up + 1]} ${Math.abs(q.d).toFixed(2)} (${q.dp > 0 ? '+' : q.dp < 0 ? '-' : ''}${Math.abs(q.dp).toFixed(2)}%)` : '';
+  const open = marketOpen(new Date());
+  // Finnhub t는 마지막 거래/종가의 UNIX 초다. 거래일을 추정해 보정하지 않고 날짜·요일·시간 모두 KST로 표시한다.
+  const kp = t && Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value]));
+  const stamp = kp ? `${kp.month}/${kp.day}(${{ Sun: '일', Mon: '월', Tue: '화', Wed: '수', Thu: '목', Fri: '금', Sat: '토' }[kp.weekday]}) ${p2(+kp.hour % 24)}:${kp.minute}` : '';
+  $('#qm').textContent = !S.finKey ? '설정에서 Finnhub 키를 넣어 주세요'
+    : [q ? (open ? '장중' : '장 마감') + ' · ' + stamp : !quoteErr ? '불러오는 중…' : '', quoteErr && (QERR[quoteErr] || '연결이 안 돼요 · 다시 시도 중')].filter(Boolean).join(' · ');
+}
+
+// 위치 지정: 프리셋과 검색 결과가 함께 쓴다
+function setPlace(name, lat, lon) {
+  Object.assign(S, { place: name, lat, lon });
+  store.set('settings', S);
+  wx = null; fails = 0; store.set('wx', null);
+  $('#curPlace').textContent = name;
+  for (const b of $('#presets').children) b.setAttribute('aria-pressed', b.textContent === name);
+  renderWeather(); fetchWeather();
+}
+
+// ---------- 메모 (기존 todos 저장 키와 자정 처리 경로를 유지한다) ----------
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const TODO_MAX = 50, TEXT_MAX = 500;
+let todos = store.get('todos', null);
+if (!Array.isArray(todos)) todos = [];
+const ids = new Set();
+todos = todos.filter(t => t && typeof t === 'object' && typeof t.text === 'string' && t.text.trim()).map(t => {
+  let id = typeof t.id === 'string' && t.id ? t.id : uid();
+  while (ids.has(id)) id = uid();
+  ids.add(id);
+  return { id, text: t.text.trim().slice(0, TEXT_MAX), done: t.done === true, rep: t.rep === true,
+    // 완료한 날(로컬 날짜). 없거나 미래면 오늘로 쳐서 내일 정리한다
+    doneOn: t.done === true ? (typeof t.doneOn === 'string' && /^\d{4}-\d\d-\d\d$/.test(t.doneOn) && t.doneOn <= ymd(new Date()) ? t.doneOn : ymd(new Date())) : '' };
+});
+store.set('todos', todos);
+let undo = null, undoTimer = 0, editing = null;
+
+// 자정이 지나면 매일 반복 항목은 체크를 풀고, 반복이 아닌 완료 항목은 지운다
+function rollTodos(now) {
+  const today = ymd(now), old = t => t.done && t.doneOn < today;
+  if (!todos.some(old)) return;
+  todos = todos.filter(t => !old(t) || t.rep);
+  for (const t of todos) if (old(t)) { t.done = false; t.doneOn = ''; }
+  store.set('todos', todos); renderTodos();
+}
+function renderTodos() {
+  const list = $('#list'), rows = new Map([...list.children].map(li => [li.dataset.id, li]));
+  if (editing && !todos.some(t => t.id === editing.id)) editing = null;
+  let pos = 0;
+  for (const t of todos.filter(x => !x.done).concat(todos.filter(x => x.done))) {
+    // 다른 행의 버튼/초점을 보존한다. blur 저장이 바로 뒤의 삭제·체크 click을 잃지 않게 한다.
+    let li = rows.get(t.id);
+    if (!li) {
+      li = h('li'); li.dataset.id = t.id;
+      const chk = h('button', 'chk'), rep = h('button', 'rep', '매일'), del = h('button', 'del', '×');
+      chk.type = rep.type = del.type = 'button';
+      chk.dataset.act = 'toggle'; chk.setAttribute('role', 'checkbox');
+      rep.dataset.act = 'rep'; del.dataset.act = 'del';
+      li.append(chk, h('button', 'tx'), rep, del);
+    }
+    rows.delete(t.id);
+    li.className = t.done ? 'done' : '';
+    const chk = li.querySelector('.chk'), rep = li.querySelector('.rep'), del = li.querySelector('.del');
+    chk.setAttribute('aria-checked', t.done); chk.setAttribute('aria-label', t.text + ' 완료');
+    rep.setAttribute('aria-pressed', t.rep); rep.setAttribute('aria-label', t.text + ' 매일 반복');
+    del.setAttribute('aria-label', t.text + ' 삭제');
+    let tx = li.querySelector('.tx');
+    if (editing && editing.id === t.id) {
+      if (tx.tagName !== 'TEXTAREA') {
+        const ta = h('textarea', 'tx'); ta.rows = 1; ta.maxLength = TEXT_MAX; ta.value = editing.text;
+        ta.setAttribute('aria-label', '메모 수정'); ta.setAttribute('enterkeyhint', 'done');
+        ta.addEventListener('input', () => { if (editing) editing.text = ta.value; });
+        ta.addEventListener('blur', () => finishEdit(!ta.value.trim())); // 비운 채 포커스를 잃으면 삭제 대신 취소
+        // 삼성 키보드는 한글 조합 중 Enter를 keyCode 229로 보내 keydown을 건너뛰므로 줄바꿈 입력 자체를 저장으로 바꾼다.
+        ta.addEventListener('beforeinput', e => {
+          if (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph') return;
+          e.preventDefault(); if (editing) editing.text = ta.value; finishEdit(false);
+        });
+        ta.addEventListener('keydown', e => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finishEdit(e.key === 'Escape'); }
+        });
+        tx.replaceWith(ta);
+      }
+    } else {
+      if (tx.tagName !== 'BUTTON') { const b = h('button', 'tx'); tx.replaceWith(b); tx = b; }
+      tx.type = 'button'; tx.dataset.act = 'edit'; tx.setAttribute('aria-label', t.text + ' 수정');
+      if (!tx.firstChild) tx.append(h('span'));
+      tx.firstChild.textContent = t.text;
+    }
+    if (list.children[pos] !== li) list.insertBefore(li, list.children[pos] || null);
+    pos++;
+  }
+  for (const li of rows.values()) li.remove();
+  const count = todos.filter(t => t.done).length;
+  $('#clearDone').hidden = !count; $('#clearDone').textContent = `완료 지우기 (${count})`;
+  const full = todos.length + (undo ? undo.length : 0) >= TODO_MAX;
+  $('#listMsg').hidden = !full;
+  $('#listMsg').textContent = full ? `최대 ${TODO_MAX}개` + (undo ? ' · 되돌리기 대기' : '') : '';
+  const next = todos.find(t => !t.done);
+  $('#next').hidden = !next;
+  $('#next b').textContent = next ? next.text : '';
+}
+function finishEdit(cancel) {
+  if (!editing) return;
+  const { id, text } = editing;
+  editing = null;
+  const t = todos.find(t => t.id === id);
+  if (!t) return;
+  if (!cancel) {
+    const value = text.trim().slice(0, TEXT_MAX);
+    if (!value) { removeItem(t => t.id === id); return; }
+    if (t.text !== value) { t.text = value; store.set('todos', todos); }
+  }
+  renderTodos();
+}
+// 단일 삭제·빈 편집·완료 지우기는 동일한 5초 일괄 되돌리기를 쓴다.
+function removeItem(match) {
+  const removed = todos.map((item, i) => ({ item, i })).filter(x => match(x.item));
+  if (!removed.length) return;
+  undo = removed;
+  const gone = new Set(removed.map(x => x.item.id));
+  todos = todos.filter(t => !gone.has(t.id));
+  $('#toast span').textContent = `${removed.length}개 삭제했어요`;
+  $('#toast').hidden = false;
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { $('#toast').hidden = true; undo = null; renderTodos(); }, 5000);
+  store.set('todos', todos); renderTodos();
+}
+$('#list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const t = todos.find(t => t.id === b.parentNode.dataset.id);
+  if (!t) return;
+  if (b.dataset.act === 'edit') {
+    finishEdit(false);
+    editing = { id: t.id, text: t.text }; renderTodos();
+    const ta = $('#list textarea'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    return;
+  }
+  if (b.dataset.act === 'toggle') { t.done = !t.done; t.doneOn = t.done ? ymd(new Date()) : ''; }
+  else if (b.dataset.act === 'rep') t.rep = !t.rep;
+  else { removeItem(x => x.id === t.id); return; }
+  store.set('todos', todos); renderTodos();
+});
+$('#clearDone').addEventListener('click', () => removeItem(t => t.done));
+$('#undoBtn').addEventListener('click', () => {
+  if (undo) {
+    for (const { item, i } of undo) todos.splice(Math.min(i, todos.length), 0, item);
+    undo = null;
+    store.set('todos', todos); rollTodos(new Date()); renderTodos();
+  }
+  clearTimeout(undoTimer); $('#toast').hidden = true;
+});
+$('#addForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('#addIn').value.trim().slice(0, TEXT_MAX);
+  if (!text) return;
+  // 삭제 직후의 자리를 예약해 두어 추가 후에도 되돌리기가 항목을 잃지 않는다.
+  if (todos.length + (undo ? undo.length : 0) >= TODO_MAX) { renderTodos(); return; }
+  todos.push({ id: uid(), text, done: false, rep: false, doneOn: '' });
+  $('#addIn').value = '';
+  store.set('todos', todos); renderTodos();
+});
+
+// ---------- 항상 켜두기 도구 ----------
+let noteTimer = 0, wake = null, wakePending = false;
+function note(msg) {
+  const n = $('#note');
+  n.textContent = msg; n.hidden = false; $('#tools').classList.remove('idle');
+  clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, 10000);
+}
+$('#fsBtn').addEventListener('click', async () => {
+  try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); }
+  catch (e) { note('이 브라우저에서는 전체화면을 쓸 수 없어요. 브라우저 메뉴의 "홈 화면에 추가"를 써 보세요.'); }
+});
+const installedModes = [matchMedia('(display-mode: fullscreen)'), matchMedia('(display-mode: standalone)')];
+const showFullscreen = () => { $('#fsBtn').hidden = installedModes.some(m => m.matches); };
+for (const mode of installedModes) mode.addEventListener('change', showFullscreen);
+showFullscreen();
+async function requestWake() {
+  if (!S.wake || document.visibilityState !== 'visible' || wakePending || (wake && !wake.released)) return;
+  wakePending = true;
+  try {
+    if (!navigator.wakeLock) throw new Error('unsupported');
+    const lock = await navigator.wakeLock.request('screen');
+    if (!S.wake) { await lock.release(); return; }
+    wake = lock; $('#wakeMsg').hidden = true; $('#wakeMsg').textContent = '';
+    lock.addEventListener('release', () => { if (wake === lock) wake = null; });
+  } catch (e) {
+    const msg = $('#wakeMsg');
+    if (!msg.textContent) {
+      msg.textContent = !navigator.wakeLock
+        ? '화면 켜두기를 지원하지 않아요. HTTPS 연결과 브라우저 지원을 확인해 주세요.'
+        : `화면 켜두기 요청이 거절됐어요 (${e.name || '오류'}). 배터리 절약 모드·브라우저 권한을 확인해 주세요.`;
+      msg.hidden = false;
+    }
+  } finally { wakePending = false; }
+}
+$('#nightBtn').addEventListener('click', () => {
+  manualNight = true;
+  applyNight(new Date());
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  lastTouch = Date.now();
+  requestWake();
+  nextQuote = 0;
+  fetchDue();
+});
+window.addEventListener('online', () => { fetchWeather(); nextQuote = 0; });
+
+// ---------- 터치 감지: 버튼 자동 숨김, 사진 액자 ----------
+// 버튼은 8초 안 만지면 흐려져 사라지고(자리는 그대로), 아무 터치에나 다시 나온다. 숨은 버튼은 터치를 받지 않아서 첫 터치는 나타나게만 한다.
+let lastTouch = Date.now(), swallowAll = 0, swallowTools = 0, manualNight = false, nightWoken = false;
+function poke(e) {
+  const tools = $('#tools'), wasNight = document.documentElement.hasAttribute('data-night');
+  lastTouch = Date.now();
+  if (tools.classList.contains('idle')) { tools.classList.remove('idle'); swallowTools = lastTouch + 350; }
+  if (wasNight) {
+    manualNight = false; nightWoken = true;
+    applyNight(new Date());
+    // pointerdown에는 덮개를 남기고, 손을 뗀 뒤 400ms까지 유지한다(길게 눌러도 아래 입력에 초점이 가지 않는다).
+    frame.classList.add('dismissed'); frame.hidden = false;
+    if (!e || e.type !== 'pointerdown') stopFrame(true);
+    swallowAll = lastTouch + 400;
+  }
+}
+document.addEventListener('pointerdown', poke, { capture: true, passive: true });
+document.addEventListener('input', poke, true);
+document.addEventListener('keydown', e => { poke(e); if (frameOn) { stopFrame(); swallowAll = Date.now() + 400; } }, true);
+// click만 발생한 경우도 깨운다. 깨우는 click은 아래 체크박스·버튼으로 전달하지 않는다.
+document.addEventListener('click', e => {
+  const wasNight = document.documentElement.hasAttribute('data-night');
+  if (wasNight) poke(e);
+  const t = Date.now();
+  if (wasNight || t < swallowAll || (t < swallowTools && e.target.closest('#tools'))) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+function idleCheck(now) {
+  applyNight(now);
+  const t = now.getTime(), night = document.documentElement.hasAttribute('data-night');
+  if (t - lastTouch > (nightWoken ? 6e4 : 8000) && $('#note').hidden) $('#tools').classList.add('idle');
+  if (!frameOn && !night && S.frameMin && photoKeys.length && !dlg.open && t - lastTouch >= S.frameMin * 6e4) startFrame();
+  if (frameOn) {
+    const fresh = wx && t - wx.t <= 3 * 36e5;
+    $('#fClock').textContent = ($('#ampm').textContent + ' ' + $('#hm').textContent).trim();
+    $('#fTemp').textContent = fresh ? Math.round(wx.f.current.temperature_2m) + '°' : '';
+  }
+}
+
+// ---------- 사진 액자 (IndexedDB에 줄인 사진만 저장) ----------
+const MAXP = 30;
+let dbp = null, photoKeys = [], photoOK = true, photoBusy = false, frameOn = false, frameTimer = 0, frameDismissTimer = 0, frameIdx = 0, frameCur = 0;
+const frame = $('#frame'), frameImgs = frame.querySelectorAll('img'), frameUrls = ['', ''];
+// 터치가 끝난 뒤에도 잠시 투명 덮개를 남겨 Android의 뒤늦은 초점·click을 받는다.
+for (const type of ['pointerup', 'pointercancel', 'click']) frame.addEventListener(type, e => {
+  e.preventDefault(); e.stopPropagation();
+  if (frameOn || !document.documentElement.hasAttribute('data-night')) { stopFrame(true); swallowAll = Date.now() + 400; }
+});
+// 저장소 요청 하나를 트랜잭션이 끝날 때까지 기다린다 (mode, store => request)
+const tx = async (mode, fn) => {
+  if (!dbp) dbp = new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open('desk', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos', { autoIncrement: true });
+      r.onsuccess = () => res(r.result);
+      r.onerror = r.onblocked = () => rej(r.error || new Error('blocked'));
+    } catch (e) { rej(e); }
+  });
+  const t = (await dbp).transaction('photos', mode), rq = fn(t.objectStore('photos'));
+  return new Promise((res, rej) => { t.oncomplete = () => res(rq.result); t.onerror = t.onabort = () => rej(t.error || new Error('tx')); });
+};
+const refreshPhotos = () => tx('readonly', st => st.getAllKeys()).then(k => { photoKeys = k; photoOK = true; }, () => { photoKeys = []; photoOK = false; }).then(() => renderPhotoMsg());
+function renderPhotoMsg(extra = '') {
+  $('#photoMsg').textContent = !photoOK ? '이 브라우저에서는 사진을 저장할 수 없어요 (시크릿 모드이거나 저장소가 막혀 있어요).' : [`저장된 사진 ${photoKeys.length}장 (최대 ${MAXP}장)`, extra].filter(Boolean).join(' · ');
+  $('#photoDel').disabled = !photoOK || !photoKeys.length || photoBusy;
+  $('#photoPrev').disabled = $('#photoDel').disabled;
+  $('#photoIn').disabled = !photoOK || photoBusy;
+  $('#photoLbl').style.cssText = photoOK && !photoBusy ? '' : 'opacity:.5;pointer-events:none';
+}
+async function addPhotos(files) {
+  if (photoBusy) return;
+  photoBusy = true;
+  let ok = 0, bad = 0;
+  try {
+    for (const f of files) {
+      if (await tx('readonly', st => st.count()) >= MAXP) { bad += files.length - ok - bad; break; }
+      renderPhotoMsg(`사진 줄이는 중… ${ok + bad + 1}/${files.length}`);
+      const url = URL.createObjectURL(f), img = new Image(), c = document.createElement('canvas');
+      try {
+        // 원본 크기는 Image로 읽고, 파일마다 디코딩 버퍼와 캔버스를 바로 비운다.
+        img.src = url;
+        await img.decode();
+        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .82));
+        if (!blob) throw new Error('blob');
+        await tx('readwrite', st => st.add(blob));
+        ok++;
+      } catch (e) { bad++; }
+      finally { img.src = ''; c.width = c.height = 0; URL.revokeObjectURL(url); }
+    }
+  } catch (e) { bad += files.length - ok - bad; }
+  finally {
+    photoBusy = false;
+    await refreshPhotos();
+    renderPhotoMsg(`${ok}장 추가` + (bad ? ` · ${bad}장은 못 넣었어요` : ''));
+  }
+}
+async function nextPhoto() {
+  if (!photoKeys.length) return stopFrame();
+  const key = photoKeys[frameIdx++ % photoKeys.length], back = frameImgs[1 - frameCur];
+  let blob;
+  try { blob = await tx('readonly', st => st.get(key)); } catch (e) { return; }
+  if (!frameOn || !(blob instanceof Blob)) return;
+  const url = URL.createObjectURL(blob);
+  back.src = url;
+  try { await back.decode(); } catch (e) { URL.revokeObjectURL(url); return; }
+  if (!frameOn) { URL.revokeObjectURL(url); return; }
+  frameImgs[frameCur].classList.remove('on'); back.classList.add('on');
+  const old = frameUrls[frameCur];
+  frameUrls[1 - frameCur] = url; frameCur = 1 - frameCur;
+  setTimeout(() => URL.revokeObjectURL(old), 2500);
+}
+function startFrame() {
+  if (frameOn || !photoKeys.length || document.documentElement.hasAttribute('data-night')) return;
+  clearTimeout(frameDismissTimer); frame.classList.remove('dismissed');
+  frameOn = true; frame.hidden = false;
+  frameIdx = Math.floor(Math.random() * photoKeys.length);
+  nextPhoto();
+  frameTimer = setInterval(nextPhoto, S.frameSec * 1000);
+  run(new Date(), idleCheck);
+}
+function stopFrame(hold = false) {
+  frameOn = false; frame.hidden = !hold;
+  clearTimeout(frameDismissTimer); frame.classList.toggle('dismissed', hold);
+  if (hold) frameDismissTimer = setTimeout(() => { frame.hidden = true; frame.classList.remove('dismissed'); }, 400);
+  clearInterval(frameTimer);
+  frameImgs.forEach((img, i) => { img.classList.remove('on'); img.removeAttribute('src'); URL.revokeObjectURL(frameUrls[i]); frameUrls[i] = ''; });
+}
+
+// ---------- 설정 창 ----------
+const dlg = $('#dlg');
+for (const [name, lat, lon] of PLACES) {
+  const b = h('button', 'btn', name);
+  b.type = 'button';
+  b.addEventListener('click', () => setPlace(name, lat, lon));
+  $('#presets').append(b);
+}
+for (let i = 0; i < 3; i++) {
+  const row = h('div', 'row'), n = h('input'), d = h('input');
+  row.dataset.i = i;
+  n.type = 'text'; n.maxLength = 20; n.placeholder = '이름'; n.className = 'ddn'; n.setAttribute('aria-label', `D-day ${i + 1} 이름`);
+  d.type = 'date'; d.className = 'ddd'; d.setAttribute('aria-label', `D-day ${i + 1} 날짜`);
+  row.append(n, d);
+  $('#ddRows').append(row);
+}
+$('#setBtn').addEventListener('click', () => {
+  $('#curPlace').textContent = S.place;
+  for (const b of $('#presets').children) b.setAttribute('aria-pressed', b.textContent === S.place);
+  $('#geoMsg').textContent = ''; $('#geoRes').textContent = '';
+  dlg.querySelector(`[name=h12][value="${+S.h12}"]`).checked = true;
+  dlg.querySelector(`[name=wake][value="${+S.wake}"]`).checked = true;
+  dlg.querySelector(`[name=night][value="${S.night}"]`).checked = true;
+  dlg.querySelector(`[name=fmin][value="${S.frameMin}"]`).checked = true;
+  dlg.querySelector(`[name=fsec][value="${S.frameSec}"]`).checked = true;
+  dlg.querySelector(`[name=fcol][value="${S.finColor}"]`).checked = true;
+  $('#finKey').value = S.finKey; $('#finKey').type = 'password'; $('#finShow').textContent = '보기'; $('#finShow').setAttribute('aria-pressed', false);
+  $('#finSym').value = S.finSym;
+  renderPhotoMsg();
+  for (const row of $('#ddRows').children) {
+    row.querySelector('.ddn').value = S.dday[row.dataset.i].name;
+    row.querySelector('.ddd').value = S.dday[row.dataset.i].date;
+  }
+  dlg.showModal();
+});
+$('#closeBtn').addEventListener('click', () => dlg.close());
+$('#finShow').addEventListener('click', e => {
+  const show = $('#finKey').type === 'password';
+  $('#finKey').type = show ? 'text' : 'password';
+  e.currentTarget.textContent = show ? '숨기기' : '보기'; e.currentTarget.setAttribute('aria-pressed', show);
+});
+$('#photoIn').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addPhotos(files); });
+$('#photoPrev').addEventListener('click', () => { dlg.close(); startFrame(); });
+$('#photoDel').addEventListener('click', async e => {
+  const b = e.currentTarget;
+  if (b.dataset.arm !== '1') {
+    b.dataset.arm = '1'; b.textContent = '한 번 더 누르면 모두 지워요';
+    setTimeout(() => { b.dataset.arm = ''; b.textContent = '모두 삭제'; }, 4000);
+    return;
+  }
+  b.dataset.arm = ''; b.textContent = '모두 삭제';
+  stopFrame();
+  try { await tx('readwrite', st => st.clear()); } catch (err) {}
+  await refreshPhotos();
+});
+dlg.addEventListener('click', e => {
+  if (e.target !== dlg) return;
+  const r = dlg.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+});
+dlg.addEventListener('input', e => {
+  const t = e.target;
+  if (t.name === 'h12') S.h12 = t.value === '1';
+  else if (t.name === 'wake') {
+    S.wake = t.value === '1';
+    if (S.wake) requestWake();
+    else { const lock = wake; wake = null; if (lock) lock.release().catch(() => {}); }
+  }
+  else if (t.name === 'night') { S.night = t.value === 'off' ? 'off' : 'auto'; manualNight = false; nightWoken = false; }
+  else if (t.name === 'fmin' || t.name === 'fsec') S[t.name === 'fmin' ? 'frameMin' : 'frameSec'] = +t.value;
+  else if (t.name === 'fcol') S.finColor = t.value;
+  else if (t.closest('#ddRows')) {
+    const row = t.closest('.row');
+    S.dday[row.dataset.i] = { name: row.querySelector('.ddn').value, date: row.querySelector('.ddd').value };
+  } else return;
+  store.set('settings', S); applyAll();
+});
+// 키·종목은 입력을 마쳤을 때(change) 바로 다시 받아 온다
+dlg.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'finKey') S.finKey = t.value.trim();
+  else if (t.id === 'finSym') {
+    const v = t.value.trim().toUpperCase();
+    if (SYM.test(v)) S.finSym = v;
+    t.value = S.finSym;
+  } else return;
+  store.set('settings', S); quoteErr = ''; nextQuote = 0; renderQuote();
+});
+$('#geoForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('#geoQ').value.trim(), msg = $('#geoMsg'), res = $('#geoRes');
+  if (!q) return;
+  msg.textContent = '검색 중…'; res.textContent = '';
+  try {
+    const j = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=ko`);
+    msg.textContent = j.results && j.results.length ? '고르면 바로 바뀌어요' : '결과가 없어요 · 영문 이름으로 검색해 보세요';
+    for (const r of j.results || []) {
+      const li = h('li'), b = h('button', 'btn', [r.name, r.admin1, r.country].filter(Boolean).join(' · '));
+      b.type = 'button';
+      b.addEventListener('click', () => { setPlace(r.name, r.latitude, r.longitude); res.textContent = ''; msg.textContent = r.name + '(으)로 바꿨어요'; });
+      li.append(b); res.append(li);
+    }
+  } catch (err) { msg.textContent = '검색하지 못했어요. 인터넷 연결을 확인해 주세요.'; }
+});
+
+// ---------- 시작 ----------
+run(new Date(), applyAll);
+tick();
+run(new Date(), rollTodos, renderTodos, refreshPhotos);
+requestWake();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('./sw.js').catch(e => console.warn('오프라인 준비 실패', e));
+}
+}
+</script>
+</body>
+</html>
