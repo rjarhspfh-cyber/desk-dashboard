@@ -126,7 +126,7 @@ input[type=text],input[type=search],input[type=date],input[type=password]{min-he
 .day b{font-weight:500;color:var(--ink)}
 
 #todo{border-top:1px solid var(--line);padding-top:.8rem;display:flex;flex-direction:column;min-height:14rem;flex:1}
-dialog h2,dialog h3{font-size:1.05rem;font-weight:500}
+dialog h2{font-size:1.05rem;font-weight:500}
 #clearDone{flex:none;font-size:.8rem;padding:0 .6rem;white-space:nowrap;color:var(--dim)}
 #listMsg{flex:none;font-size:.7rem;color:var(--dim);line-height:1.2}
 #addForm{display:flex;gap:.5rem;margin:.5rem 0}
@@ -154,25 +154,39 @@ dialog h2,dialog h3{font-size:1.05rem;font-weight:500}
   background:var(--ink);color:var(--bg);border-radius:.8rem;z-index:5;box-shadow:0 4px 18px rgba(0,0,0,.5)}
 #toast .btn{border-color:var(--bg);color:var(--bg)}
 
-dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:1rem;padding:1.2rem;
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:1rem;padding:0;
   width:min(36rem,calc(100vw - 1.5rem));max-height:calc(100vh - 1.5rem);max-height:calc(100dvh - 1.5rem);overflow:auto;margin:auto}
 dialog::backdrop{background:rgba(0,0,0,.65)}
-dialog section{margin-top:1.2rem}
-dialog h3{margin-bottom:.5rem}
-dialog p{font-size:.9rem;color:var(--dim);margin-bottom:.5rem}
+#dlg>header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.4rem 1.2rem;background:var(--panel);border-bottom:1px solid var(--line)}
+.dbody{padding:0 1.2rem}
+dialog section{padding:.6rem 0;border-top:1px solid var(--line)}
+.dbody>div:first-child>section:first-child{border-top:0}
+dialog h3{font-size:.8rem;font-weight:500;color:var(--dim);letter-spacing:.04em;margin-bottom:.2rem}
+.hd{display:flex;align-items:baseline;justify-content:space-between;gap:.8rem}
+.hd p{margin:0}
+dialog p{font-size:.85rem;color:var(--dim);margin-top:.3rem}
+dialog p:empty{display:none}
+.set{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem .8rem;min-height:44px;margin-top:.1rem}
+.set .btns{gap:.4rem}
+#presets{gap:.25rem}
+#presets .btn{padding:0 .3rem}
+#ddRows .row{margin-top:.3rem}
 .seg{position:relative}
 .seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
 .seg span{display:grid;place-items:center;min-height:44px;padding:0 .9rem;border:1px solid var(--line);border-radius:.6rem;font-size:.9rem}
 .seg input:checked+span{border-color:var(--accent);color:var(--accent)}
 .seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
-.row{display:flex;gap:.5rem;align-items:center;margin-top:.5rem}
+.row{display:flex;gap:.5rem;align-items:center;margin-top:.4rem}
 .row input[type=text]{flex:1}
 label.btn{display:inline-grid;place-items:center;cursor:pointer}
-dialog>section:last-child{position:sticky;bottom:0;background:var(--panel);padding:.6rem 0 0}
-#photoMsg{margin-top:.5rem}
 #geoRes{list-style:none;padding:0;margin-top:.5rem;display:grid;gap:.4rem}
 #geoRes .btn{width:100%;text-align:left}
 
+@media (min-width:900px) and (orientation:landscape){
+  dialog{width:min(60rem,calc(100vw - 1.5rem))}
+  .dbody{display:grid;grid-template-columns:1fr 1fr;gap:0 1.6rem;align-items:start}
+  .dbody>div>section:first-child{border-top:0}
+}
 @media (orientation:landscape){
   :root{--clock:min(15.5vw,34vh)}
   #app{display:grid;grid-template-columns:1.2fr 1fr;height:100vh;height:100dvh;min-height:0;overflow:hidden}
@@ -280,79 +294,73 @@ dialog>section:last-child{position:sticky;bottom:0;background:var(--panel);paddi
 <div id="toast" role="status" hidden><span></span><button class="btn" id="undoBtn" type="button">되돌리기</button></div>
 
 <dialog id="dlg" aria-labelledby="dlgTitle">
-  <h2 id="dlgTitle">설정</h2>
-  <section>
-    <h3>위치</h3>
-    <p>현재 위치: <b id="curPlace"></b></p>
-    <div class="btns" id="presets"></div>
-    <form class="row" id="geoForm"><input id="geoQ" type="search" placeholder="도시 검색 (영문, 예: Chuncheon)" aria-label="도시 검색" autocomplete="off"><button class="btn" type="submit">검색</button></form>
-    <p id="geoMsg"></p>
-    <ul id="geoRes"></ul>
-  </section>
-  <section>
-    <h3>시간 표시</h3>
-    <div class="btns">
-      <label class="seg"><input type="radio" name="h12" value="0"><span>24시간</span></label>
-      <label class="seg"><input type="radio" name="h12" value="1"><span>12시간 (오전/오후)</span></label>
-    </div>
-  </section>
-  <section>
-    <h3>화면 켜두기</h3>
-    <div class="btns">
-      <label class="seg"><input type="radio" name="wake" value="1"><span>켜기</span></label>
-      <label class="seg"><input type="radio" name="wake" value="0"><span>끄기</span></label>
-    </div>
-    <p id="wakeMsg" role="status" style="margin-top:.5rem" hidden></p>
-  </section>
-  <section>
-    <h3>야간 모드</h3>
-    <div class="btns" role="group" aria-label="야간 모드">
-      <label class="seg"><input type="radio" name="night" value="auto"><span>자동</span></label>
-      <label class="seg"><input type="radio" name="night" value="off"><span>끄기</span></label>
-    </div>
-    <p style="margin-top:.5rem">자동: 일몰 1시간 뒤부터 일출 30분 전까지, 3분간 안 만지면 켜져요(설정 창에서는 10분). 화면을 누르면 60초 동안 깨어 있고, 다시 만지면 60초가 새로 시작돼요.</p>
-    <p>처음 열 때는 항상 일반 화면이에요. 일출·일몰 정보가 없으면 22:00–07:00를 써요. ‘지금 야간’은 다음 터치까지 바로 켜요.</p>
-  </section>
-  <section>
-    <h3>D-day (최대 3개)</h3>
-    <div id="ddRows"></div>
-  </section>
-  <section>
-    <h3>사진 액자</h3>
-    <p>화면을 한동안 만지지 않으면 낮에 사진이 돌아가며 나와요. 야간 모드에서는 나오지 않아요. 사진은 줄여서 이 기기에만 저장돼요.</p>
-    <div class="btns">
-      <label class="btn" id="photoLbl">사진 고르기<input id="photoIn" type="file" accept="image/*" multiple hidden></label>
-      <button class="btn" id="photoPrev" type="button">미리보기</button>
-      <button class="btn" id="photoDel" type="button">모두 삭제</button>
-    </div>
-    <p id="photoMsg" role="status"></p>
-    <p>시작까지 안 만지는 시간</p>
-    <div class="btns">
-      <label class="seg"><input type="radio" name="fmin" value="0"><span>끄기</span></label>
-      <label class="seg"><input type="radio" name="fmin" value="5"><span>5분</span></label>
-      <label class="seg"><input type="radio" name="fmin" value="10"><span>10분</span></label>
-      <label class="seg"><input type="radio" name="fmin" value="30"><span>30분</span></label>
-    </div>
-    <p style="margin-top:.7rem">사진 넘기는 간격</p>
-    <div class="btns">
-      <label class="seg"><input type="radio" name="fsec" value="10"><span>10초</span></label>
-      <label class="seg"><input type="radio" name="fsec" value="20"><span>20초</span></label>
-      <label class="seg"><input type="radio" name="fsec" value="30"><span>30초</span></label>
-      <label class="seg"><input type="radio" name="fsec" value="60"><span>60초</span></label>
-    </div>
-  </section>
-  <section>
-    <h3>주식 시세 (Finnhub)</h3>
-    <p>finnhub.io에서 받은 무료 API 키를 넣으면 시세가 나와요. 키는 이 기기에만 저장돼요.</p>
-    <div class="row"><input id="finKey" type="password" placeholder="API 키" aria-label="Finnhub API 키" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" id="finShow" type="button" aria-pressed="false">보기</button></div>
-    <div class="row"><input id="finSym" type="text" maxlength="12" placeholder="종목 (예: TQQQ)" aria-label="종목 기호" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
-    <p style="margin-top:.7rem">등락 색</p>
-    <div class="btns">
-      <label class="seg"><input type="radio" name="fcol" value="kr"><span>한국식 · 상승 빨강, 하락 파랑</span></label>
-      <label class="seg"><input type="radio" name="fcol" value="us"><span>미국식 · 상승 초록, 하락 빨강</span></label>
-    </div>
-  </section>
-  <section><button class="btn solid" id="closeBtn" type="button">닫기</button></section>
+  <header><h2 id="dlgTitle">설정</h2><button class="btn solid" id="closeBtn" type="button">닫기</button></header>
+  <div class="dbody">
+  <div>
+    <section>
+      <div class="hd"><h3>위치</h3><p>현재 위치: <b id="curPlace"></b></p></div>
+      <div class="btns" id="presets"></div>
+      <form class="row" id="geoForm"><input id="geoQ" type="search" placeholder="도시 검색 (영문, 예: Chuncheon)" aria-label="도시 검색" autocomplete="off"><button class="btn" type="submit">검색</button></form>
+      <p id="geoMsg"></p>
+      <ul id="geoRes"></ul>
+    </section>
+    <section>
+      <h3>화면</h3>
+      <div class="set"><span>시계</span><div class="btns" role="group" aria-label="시계">
+        <label class="seg"><input type="radio" name="h12" value="0"><span>24시간</span></label>
+        <label class="seg"><input type="radio" name="h12" value="1"><span>12시간</span></label>
+      </div></div>
+      <div class="set"><span>화면 켜두기</span><div class="btns" role="group" aria-label="화면 켜두기">
+        <label class="seg"><input type="radio" name="wake" value="1"><span>켜기</span></label>
+        <label class="seg"><input type="radio" name="wake" value="0"><span>끄기</span></label>
+      </div></div>
+      <p id="wakeMsg" role="status" hidden></p>
+      <div class="set"><span>야간 모드</span><div class="btns" role="group" aria-label="야간 모드">
+        <label class="seg"><input type="radio" name="night" value="auto"><span>자동</span></label>
+        <label class="seg"><input type="radio" name="night" value="off"><span>끄기</span></label>
+      </div></div>
+      <p>자동: 해 진 1시간 뒤 ~ 해 뜨기 30분 전, 3분 안 만지면 어두워져요</p>
+    </section>
+    <section>
+      <h3>D-day (최대 3개)</h3>
+      <div id="ddRows"></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h3>주식 시세</h3>
+      <div class="row"><input id="finKey" type="password" placeholder="API 키" aria-label="Finnhub API 키" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" id="finShow" type="button" aria-pressed="false">보기</button></div>
+      <div class="row"><input id="finSym" type="text" maxlength="12" placeholder="종목 (예: TQQQ)" aria-label="종목 기호" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="set"><span>등락 색</span><div class="btns" role="group" aria-label="등락 색">
+        <label class="seg"><input type="radio" name="fcol" value="kr"><span>한국식 (상승 빨강)</span></label>
+        <label class="seg"><input type="radio" name="fcol" value="us"><span>미국식 (상승 초록)</span></label>
+      </div></div>
+      <p>finnhub.io 무료 API 키 · 이 기기에만 저장</p>
+    </section>
+    <section>
+      <h3>사진 액자</h3>
+      <p>오래 안 만지면 낮에 사진이 나와요 · 이 기기에만 저장</p>
+      <div class="btns" style="margin-top:.5rem">
+        <label class="btn" id="photoLbl">사진 고르기<input id="photoIn" type="file" accept="image/*" multiple hidden></label>
+        <button class="btn" id="photoPrev" type="button">미리보기</button>
+        <button class="btn" id="photoDel" type="button">모두 삭제</button>
+      </div>
+      <p id="photoMsg" role="status"></p>
+      <div class="set"><span>시작</span><div class="btns" role="group" aria-label="사진 액자 시작">
+        <label class="seg"><input type="radio" name="fmin" value="0"><span>끄기</span></label>
+        <label class="seg"><input type="radio" name="fmin" value="5"><span>5분</span></label>
+        <label class="seg"><input type="radio" name="fmin" value="10"><span>10분</span></label>
+        <label class="seg"><input type="radio" name="fmin" value="30"><span>30분</span></label>
+      </div></div>
+      <div class="set"><span>넘김 간격</span><div class="btns" role="group" aria-label="사진 넘김 간격">
+        <label class="seg"><input type="radio" name="fsec" value="10"><span>10초</span></label>
+        <label class="seg"><input type="radio" name="fsec" value="20"><span>20초</span></label>
+        <label class="seg"><input type="radio" name="fsec" value="30"><span>30초</span></label>
+        <label class="seg"><input type="radio" name="fsec" value="60"><span>60초</span></label>
+      </div></div>
+    </section>
+  </div>
+  </div>
 </dialog>
 
 <script>
