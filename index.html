@@ -721,15 +721,15 @@ function renderWeather() {
   }
 
   // 생활 정보도 같은 갱신·매분 렌더 경로를 쓴다. 전날이 앞에 붙어도 시각으로만 고른다.
+  // 비·미세먼지처럼 오른쪽 날씨에 이미 보이는 나쁜 소식은 되풀이하지 않고, 할 만한 때만 알려 준다.
   if (!stale) {
     const rows = [], from = `${today}T${p2(now.getHours())}:${p2(now.getMinutes())}`;
     if (!$('#air').hidden && ah && ['time', 'pm10', 'pm2_5'].every(k => Array.isArray(ah[k]))) {
       const daytime = hh.time.map((t, i) => t >= from && t >= today + 'T09:00' && t < today + 'T18:00' ? i : -1).filter(i => i >= 0);
-      let best = null, available = false;
+      let best = null;
       for (const i of daytime) {
         const t = hh.time[i], ai = ah.time.indexOf(t), hr = +t.slice(11, 13);
         if (ai < 0 || ![ah.pm10[ai], ah.pm2_5[ai], hh.precipitation_probability[i], hh.temperature_2m[i]].every(Number.isFinite)) continue;
-        available = true;
         // 두 샘플은 [시작, 시작+2) 구간이며 끝은 18시를 넘지 않는다.
         const j = hh.time.indexOf(`${today}T${p2(hr + 1)}:00`), aj = j < 0 ? -1 : ah.time.indexOf(hh.time[j]);
         if (hr > 16 || j < 0 || aj < 0 || ![ah.pm10[aj], ah.pm2_5[aj], hh.precipitation_probability[j], hh.temperature_2m[j]].every(Number.isFinite)) continue;
@@ -737,7 +737,7 @@ function renderWeather() {
         const warmth = (hh.temperature_2m[i] + hh.temperature_2m[j]) / 2;
         if (!best || warmth > best.warmth) best = { hr, warmth };
       }
-      if (available) rows.push(['환기', best ? `${best.hr}~${best.hr + 2}시가 좋아요` : '미세먼지 나빠요 · 짧게만']);
+      if (best) rows.push(['환기', `${best.hr}~${best.hr + 2}시가 좋아요`]);
     }
 
     const laundryDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (now.getHours() >= 14 ? 1 : 0));
@@ -746,7 +746,7 @@ function renderWeather() {
     if (Array.isArray(hh.relative_humidity_2m) && laundry.every(i => i >= 0 && [hh.relative_humidity_2m[i], hh.precipitation_probability[i], hh.weather_code[i]].every(Number.isFinite))) {
       const humid = laundry.reduce((sum, i) => sum + hh.relative_humidity_2m[i], 0) / laundry.length;
       const rain = laundry.some(i => hh.precipitation_probability[i] >= 30 || ['rain', 'snow', 'thunder'].includes((WMO[hh.weather_code[i]] || [])[1]));
-      rows.push([now.getHours() >= 14 ? '내일 빨래' : '빨래', rain ? '실내 건조 추천 · 비 소식' : humid >= 65 ? '실내 건조 추천 · 습해요' : '밖에 널기 좋아요']);
+      if (!rain && humid < 65) rows.push([now.getHours() >= 14 ? '내일 빨래' : '빨래', '밖에 널기 좋아요']);
     }
 
     const nextNine = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9);
