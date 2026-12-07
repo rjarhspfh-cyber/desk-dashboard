@@ -112,9 +112,10 @@ input[type=text],input[type=search],input[type=date],input[type=time],input[type
 
 /* 하늘 배경: 5분 이상 간격으로 색을 바로 적용한다. 날씨 무늬는 정적이다. */
 #sky{--sa:#0a0b0d;--sb:#0a0b0d;--pat:150,190,255;position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,var(--sa),var(--sb))}
-#sky::before,#sky::after{content:"";position:absolute;inset:0;opacity:0}
-#sky::before{background:repeating-linear-gradient(104deg,rgba(var(--pat),.055) 0 1px,transparent 1px 15px)}
-#sky::after{background:radial-gradient(rgba(var(--pat),.09) 1.3px,transparent 1.8px) 0 0/28px 28px,radial-gradient(rgba(var(--pat),.09) 1.3px,transparent 1.8px) 14px 14px/28px 28px}
+/* 비·눈 무늬는 "그런 날"이라는 느낌만 주면 된다: 성기고 옅게 깔고, 위쪽에서만 보이다 아래로 갈수록 사라지게 해 글자 뒤에서 줄이 읽히지 않게 한다. */
+#sky::before,#sky::after{content:"";position:absolute;inset:0;opacity:0;-webkit-mask-image:linear-gradient(180deg,#000,rgba(0,0,0,.5) 28%,transparent 55%);mask-image:linear-gradient(180deg,#000,rgba(0,0,0,.5) 28%,transparent 55%)}
+#sky::before{background:repeating-linear-gradient(104deg,rgba(var(--pat),.05) 0 1px,transparent 1px 44px)}
+#sky::after{background:radial-gradient(rgba(var(--pat),.07) 1.3px,transparent 1.8px) 0 0/64px 64px,radial-gradient(rgba(var(--pat),.07) 1.3px,transparent 1.8px) 32px 32px/64px 64px}
 #sky[data-wx=rain]::before,#sky[data-wx=snow]::after{opacity:1}
 :root[data-night] #sky{display:none}
 #quote[data-c=us]{--up:var(--g1);--down:var(--g3)}
@@ -173,7 +174,7 @@ input[type=text],input[type=search],input[type=date],input[type=time],input[type
 .meta b{color:var(--ink);font-weight:500;font-size:1.15rem}
 .now+#tip{margin-top:.4rem}
 #tip{font-size:.95rem;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
-#when{font-size:.8rem;color:var(--dim);margin-top:.1rem}
+#when{font-size:.8rem;color:var(--ink);color:color-mix(in srgb,var(--ink) 80%,var(--dim));margin-top:.1rem}
 #nightHint{display:none;margin-top:1.3rem;font-size:.85rem;color:var(--dim)}
 :root[data-night] #nightHint{display:block}
 #when [data-g="2"]{color:var(--g2)}#when [data-g="3"]{color:var(--g3)}
@@ -200,6 +201,10 @@ dialog h2{font-size:1.05rem;font-weight:500}
 #listMsg{flex:none;font-size:.7rem;color:var(--dim);line-height:1.2}
 #addForm{display:flex;gap:.5rem;margin:.5rem 0}
 #addForm input{flex:1;min-width:0;width:0}
+/* 거의 안 쓰는 입력줄은 평소에 접어 두고 "+ 메모"만 오른쪽 끝에 둔다. 추가와 같은 너비라 완료 지우기 자리가 열고 닫을 때 그대로다(누르는 사이 밀리지 않게). */
+#addForm[data-open="0"]{justify-content:flex-end}
+#addOpen,#addForm .solid{min-width:4.6rem}
+#addOpen{font-size:.85rem;color:var(--dim);white-space:nowrap}
 #list{list-style:none;padding:0;overflow-y:auto;overflow-x:hidden;flex:1;min-height:0}
 #list li{display:flex;align-items:center;min-height:48px;box-shadow:inset 0 -1px var(--line)}
 #list .tx{flex:1;min-width:0;min-height:44px;overflow-wrap:anywhere;padding:.3rem 0;line-height:1.25;text-align:left;background:none;border:0;cursor:text}
@@ -218,7 +223,11 @@ dialog h2{font-size:1.05rem;font-weight:500}
 #frame.dismissed>*{visibility:hidden}
 #frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity 1.6s ease}
 #frame img.on{opacity:1}
-#fInfo{position:absolute;right:1.2rem;bottom:1rem;padding:.35rem .9rem;border-radius:.8rem;background:rgba(0,0,0,.5);color:#f3efe6;font-size:1.3rem;text-shadow:0 1px 3px #000}
+/* 사진 화면의 시각·기온: 1m 거리에서 읽히게 화면 짧은 변에 비례해 키운다(탭 800px에서 시각 약 72px, 기온 약 50px). */
+#fInfo{position:absolute;right:1.2rem;bottom:1rem;display:flex;align-items:baseline;gap:.35em;padding:.12em .45em;border-radius:.8rem;background:rgba(0,0,0,.5);color:#f3efe6;
+  font-size:clamp(2.6rem,9vmin,5.2rem);font-weight:300;line-height:1.15;white-space:nowrap;text-shadow:0 1px 3px #000}
+#fTemp{font-size:.7em;font-weight:400}
+#fTemp:empty{display:none}
 #toast{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);display:flex;align-items:center;gap:.8rem;padding:.3rem .5rem .3rem 1.1rem;
   background:var(--ink);color:var(--bg);border-radius:.8rem;z-index:5;box-shadow:0 4px 18px rgba(0,0,0,.5)}
 #toast .btn{border-color:var(--bg);color:var(--bg)}
@@ -304,6 +313,8 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
 /* Tab A7의 실제 기본 배율(약 1333×800, 주소창 포함 1333×720): 글자·아이콘·간격을 함께 키운다. */
 @media (orientation:landscape) and (min-width:960.02px) and (min-height:640.02px){
   :root:not([data-night]){--clock:min(13vw,25vh)}
+  /* 왼쪽 덩어리는 위 44px(도구 버튼 자리)만큼 아래로 치우쳐 보이므로 아래에도 같은 여백을 둬 화면 위·아래 빈자리를 맞춘다. 덩어리 사이는 조금 넓힌다. */
+  .col.l{gap:clamp(1rem,4vh,2rem);padding-bottom:64px}
   #date{font-size:1.8rem;margin-top:.8rem}
   .dl{font-size:2.4rem}.dn{font-size:1.3rem}
   #quote{font-size:1.2rem;padding-top:.7rem}
@@ -316,18 +327,38 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
   .meta{font-size:1rem}.meta b{font-size:1.35rem}
   #wxAge,#wxErr{font-size:.95rem}
   #tip{font-size:1.2rem}
-  #when{font-size:.98rem}
+  #when{font-size:1.1rem}
   .chip{font-size:1.05rem;min-height:2.4rem;padding:0 .7rem}
   .hours,.days{padding-top:.4rem}
-  .hr{gap:.2rem;line-height:1.2}
-  .hr>span:first-child{font-size:min(.98rem,20cqw)}
-  .hr .wi{width:2.2rem;height:2.2rem}
-  .hr b{font-size:min(1.35rem,34cqw)}
-  .hr .pop{font-size:min(.98rem,26cqw)}
-  .day{display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;gap:.15rem .4rem;font-size:1.05rem}
+  /* 주소창이 있는 720px에서도 메모 3개(48px씩)가 잘리지 않고 다 보이게 한다. */
+  #list{max-height:min(20vh,144px)}
+  /* 높이가 넉넉할수록(--ex: 728px를 넘는 만큼) 예보를 키우고, 그래도 남는 여유는 칩·시간별·3일·메모 사이 빈 띠가 똑같이 나눠 가진다(auto 여백). 주소창이 있는 720px에서는 살짝 줄여 메모 3개가 다 보이게 한다. 3일 예보 글자는 칸 너비로 눌러 -11° / -19°·강수 100%도 줄바꿈 없이 들어간다. */
+  /* 높이는 주소창을 뺀 실제 보이는 높이(dvh)로 잰다: vh는 주소창이 있어도 800이라 줄여야 할 때 오히려 키웠다. 갱신 실패 안내 줄이 끼면 그 한 줄만큼 예보를 줄여 메모 3개가 잘리지 않게 한다. */
+  #wx{--vh:100vh;--pen:0px;--exb:clamp(-24px,calc(var(--vh) - 728px - var(--pen)),160px);--ex:var(--exb)}
+  @supports (height:100dvh){#wx{--vh:100dvh}}
+  #wx:has(#wxErr:not([hidden])){--pen:40px}
+  .col.r:has(#list:empty) #wx{--ex:calc(var(--exb) + 72px)}
+  #wxBody>.chips,#wxBody>.hours,#wxBody>.days,#wxBody::after{margin-top:auto}
+  #wxBody::after{content:"";margin-bottom:-.4rem}
+  .hours,.days{flex:none}
+  .hr{gap:calc(.2rem + var(--ex)*.04);line-height:1.2}
+  .hr>span:first-child{font-size:calc(.98rem + var(--ex)*.03)}
+  .hr .wi{width:calc(2.2rem + var(--ex)*.2);height:calc(2.2rem + var(--ex)*.2)}
+  .hr b{font-size:calc(1.35rem + var(--ex)*.09)}
+  .hr .pop{font-size:calc(.98rem + var(--ex)*.03)}
+  .days{container-type:inline-size}
+  .day{display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;gap:.15rem calc(.4rem + var(--ex)*.03);font-size:calc(1.05rem + var(--ex)*.035);white-space:nowrap}
   .day>span:nth-child(2){grid-row:1/4;grid-column:1}
   .day>:not(:nth-child(2)){grid-column:2}
-  .day .wi{width:2.5rem;height:2.5rem}
+  .day .wi{width:calc(2.5rem + var(--ex)*.2);height:calc(2.5rem + var(--ex)*.2)}
+  /* 칸 너비(cqw)로 누르는 것은 지원하는 브라우저에서만 덧씌운다: var()가 든 값은 모르는 단위를 만나면 앞 줄로 돌아가지 않고 통째로 무효가 돼 아이콘이 0px가 됐다. */
+  @supports (width:1cqw){
+    .hr>span:first-child{font-size:min(calc(.98rem + var(--ex)*.03),20cqw)}
+    .hr b{font-size:min(calc(1.35rem + var(--ex)*.09),34cqw)}
+    .hr .pop{font-size:min(calc(.98rem + var(--ex)*.03),26cqw)}
+    .day{font-size:min(calc(1.05rem + var(--ex)*.035),3.4cqw)}
+    .day .wi{width:min(calc(2.5rem + var(--ex)*.2),10cqw);height:min(calc(2.5rem + var(--ex)*.2),10cqw)}
+  }
 }
 /* 큰 표시 배율의 1000×600 / 주소창 포함 약 490px: 기본 배율용 확대 대신 짧은 3줄 예보를 유지한다. */
 @media (orientation:landscape) and (min-width:960.02px) and (max-height:640px){
@@ -427,7 +458,7 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
       </div>
     </section>
     <section id="todo" aria-label="메모">
-      <form id="addForm"><input id="addIn" type="text" maxlength="500" placeholder="메모 입력" aria-label="메모 입력" autocomplete="off"><button class="btn" id="clearDone" type="button" hidden>완료 지우기 (0)</button><button class="btn solid" type="submit">추가</button></form>
+      <form id="addForm" data-open="0"><input id="addIn" type="text" maxlength="500" placeholder="메모 입력" aria-label="메모 입력" autocomplete="off" hidden><button class="btn" id="clearDone" type="button" hidden>완료 지우기 (0)</button><button class="btn solid" id="addSubmit" type="submit" hidden>추가</button><button class="btn" id="addOpen" type="button" aria-expanded="false" aria-controls="addIn">+ 메모</button></form>
       <p id="listMsg" role="status" hidden></p>
       <ul id="list" aria-label="메모 목록"></ul>
     </section>
@@ -573,12 +604,12 @@ const ymd = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
 const hourText = hr => { const t = clock12(hr, S.h12); return (t.ap ? t.ap + ' ' : '') + (S.h12 ? t.n : +t.n) + '시'; };
 const mix = (x, y, f) => x.map((v, i) => v + (y[i] - v) * f);
 // D-day: 로컬 날짜끼리만 비교 (문자열을 Date로 파싱하지 않는다)
-function ddayLabel(str, now) {
+function ddayDiff(str, now) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str || '');
   if (!m) return null;
-  const diff = Math.round((new Date(+m[1], m[2] - 1, +m[3]) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
-  return diff > 0 ? 'D-' + diff : diff === 0 ? 'D-DAY' : 'D+' + (-diff);
+  return Math.round((new Date(+m[1], m[2] - 1, +m[3]) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
 }
+const ddayLabel = diff => diff > 0 ? 'D-' + diff : diff === 0 ? 'D-DAY' : 'D+' + (-diff);
 
 // ---------- 날씨 아이콘 (인라인 SVG) ----------
 const CLOUD = '<path class="c" d="M15 37a8 8 0 0 1-1-16 11 11 0 0 1 21-2 9 9 0 0 1 1 18z"/>';
@@ -661,11 +692,12 @@ function applySky(now) {
 function renderDday() {
   const box = $('#dday'), now = new Date();
   box.textContent = '';
-  for (const x of S.dday) {
-    const label = ddayLabel(x.date, now);
-    if (!label) continue;
+  // 화면에만 가까운 순으로 그린다(오늘 → 다가오는 날 → 지난 날). 저장된 순서와 설정 화면의 줄 순서는 그대로 둔다.
+  const rows = S.dday.map(x => ({ x, diff: ddayDiff(x.date, now) })).filter(r => r.diff != null);
+  rows.sort((a, b) => (a.diff < 0) - (b.diff < 0) || (a.diff < 0 ? b.diff - a.diff : a.diff - b.diff));
+  for (const { x, diff } of rows) {
     const row = h('div', 'dd');
-    row.append(h('span', 'dl', label), h('span', 'dn', x.name || '이름 없음'));
+    row.append(h('span', 'dl', ddayLabel(diff)), h('span', 'dn', x.name || '이름 없음'));
     box.append(row);
   }
   box.hidden = !box.children.length;
@@ -1088,15 +1120,35 @@ $('#undoBtn').addEventListener('click', () => {
   }
   clearTimeout(undoTimer); $('#toast').hidden = true;
 });
-$('#addForm').addEventListener('submit', e => {
+// 입력줄은 평소 접혀 있다. 열면 입력칸에 초점이 가고, 추가한 뒤에도 연달아 쓰도록 열어 둔다.
+// 접는 때: 빈 채로 초점이 폼 밖으로 나갔을 때, Escape(내용이 있으면 그대로), 도구 버튼이 자동으로 숨는 때(화면 키보드만 내려가면 blur가 안 온다).
+const addForm = $('#addForm'), addIn = $('#addIn'), addOpen = $('#addOpen'), addSubmit = $('#addSubmit');
+function setAdd(open, focus) {
+  addForm.dataset.open = open ? '1' : '0';
+  addIn.hidden = addSubmit.hidden = !open;
+  // 초점이 있는 "+ 메모"를 숨기기 전에 입력칸으로 먼저 옮긴다(반대로 하면 초점이 어디에도 안 가고 곧바로 다시 접힌다).
+  if (open) addIn.focus();
+  addOpen.hidden = open;
+  addOpen.setAttribute('aria-expanded', open);
+  if (!open && focus) addOpen.focus();
+}
+// 여는 것도 조작으로 친다: click만 오는 경우(보조기기 등) 예전 시각 그대로면 다음 idleCheck가 곧바로 다시 접는다.
+addOpen.addEventListener('click', () => { lastTouch = Date.now(); setAdd(true); });
+addForm.addEventListener('focusout', e => { if (!addIn.value && !addIn.hidden && !addForm.contains(e.relatedTarget)) setAdd(false); });
+addForm.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || addIn.hidden || addIn.value) return;
+  e.preventDefault(); setAdd(false, true);
+});
+addForm.addEventListener('submit', e => {
   e.preventDefault();
   const text = $('#addIn').value.trim().slice(0, TEXT_MAX);
   if (!text) return;
   // 삭제 직후의 자리를 예약해 두어 추가 후에도 되돌리기가 항목을 잃지 않는다.
   if (todos.length + (undo ? undo.length : 0) >= TODO_MAX) { renderTodos(); return; }
   todos.push({ id: uid(), text, done: false, rep: false, doneOn: '' });
-  $('#addIn').value = '';
+  addIn.value = '';
   store.set('todos', todos); renderTodos();
+  addIn.focus({ preventScroll: true });
   // 목록이 꽉 찬 채 추가하면 새 줄이 보이는 창 밖에 생겨 아무 일도 없는 것처럼 보인다. 직접 추가했을 때만, 그 줄이 보일 만큼만 스크롤한다.
   const row = $(`#list li[data-id="${todos[todos.length - 1].id}"]`);
   if (row) row.scrollIntoView({ block: 'nearest' });
@@ -1182,7 +1234,10 @@ document.addEventListener('click', e => {
 function idleCheck(now) {
   applyNight(now);
   const t = now.getTime(), night = document.documentElement.hasAttribute('data-night');
-  if (t - lastTouch > (nightWoken ? 6e4 : 8000) && $('#note').hidden) $('#tools').classList.add('idle');
+  if (t - lastTouch > (nightWoken ? 6e4 : 8000)) {
+    if ($('#note').hidden) $('#tools').classList.add('idle');
+    if (!addIn.hidden && !addIn.value) { addIn.blur(); setAdd(false); }
+  }
   if (!frameOn && !night && S.frameMin && photoKeys.length && !dlg.open && lastTouch !== frameFailAt && t - lastTouch >= S.frameMin * 6e4) startFrame();
   if (frameOn) {
     const fresh = wx && t - wx.t <= 3 * 36e5;
