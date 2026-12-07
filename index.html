@@ -518,7 +518,11 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
         <label class="seg"><input type="radio" name="fcol" value="kr"><span>한국식 (상승 빨강)</span></label>
         <label class="seg"><input type="radio" name="fcol" value="us"><span>미국식 (상승 초록)</span></label>
       </div></div>
-      <p>finnhub.io 무료 API 키 · 이 기기에만 저장</p>
+      <div class="set"><span>실시간</span><div class="btns" role="group" aria-label="실시간 시세">
+        <label class="seg"><input type="radio" name="flive" value="1"><span>켜기</span></label>
+        <label class="seg"><input type="radio" name="flive" value="0"><span>끄기</span></label>
+      </div></div>
+      <p>실시간은 키 없이 표시(야후, 비공식) · 키(finnhub.io 무료)를 넣으면 끊겼을 때 Finnhub 값 · 이 기기에만 저장</p>
     </section>
     <section>
       <h3>사진 액자</h3>
@@ -571,7 +575,7 @@ const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
 const theme = window.deskTheme;
 const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, screen: 'auto', night: 'auto', morning: '06:00', wake: true,
-  finKey: '', finSym: 'TQQQ', finColor: 'kr', frameMin: 10, frameSec: 20,
+  finKey: '', finSym: 'TQQQ', finColor: 'kr', finLive: true, frameMin: 10, frameSec: 20,
   dday: [{ name: '크리스마스', date: '2026-12-25' }, { name: '', date: '' }, { name: '', date: '' }] }, store.get('settings', {}));
 S.dday = Array.from({ length: 3 }, (_, i) => {
   const x = Array.isArray(S.dday) && S.dday[i];
@@ -591,6 +595,7 @@ const SYM = /^[A-Z0-9.:-]{1,12}$/;
 S.finKey = typeof S.finKey === 'string' ? S.finKey.trim() : '';
 S.finSym = typeof S.finSym === 'string' && SYM.test(S.finSym.trim().toUpperCase()) ? S.finSym.trim().toUpperCase() : 'TQQQ';
 if (!['kr', 'us'].includes(S.finColor)) S.finColor = 'kr';
+if (typeof S.finLive !== 'boolean') S.finLive = true;
 if (![0, 5, 10, 30].includes(S.frameMin)) S.frameMin = 10;
 if (![10, 20, 30, 60].includes(S.frameSec)) S.frameSec = 20;
 
@@ -728,7 +733,7 @@ function tick() {
   $('#hm').textContent = t.n + ':' + p2(d.getMinutes());
   $('#ampm').textContent = t.ap;
   $('#sec').textContent = p2(d.getSeconds());
-  run(d, idleCheck, fetchDue);
+  run(d, idleCheck, fetchDue, liveSync);
   if (Math.floor(d.getTime() / 60000) !== lastMin) {
     lastMin = Math.floor(d.getTime() / 60000);
     $('#date').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일`;
@@ -925,9 +930,12 @@ function renderWeather() {
   }
 }
 
-// ---------- 주식 시세 (Finnhub) ----------
-let quote = store.get('quote', null), quoteErr = '', quoteBusy = false, nextQuote = 0;
-if (!quote || typeof quote.sym !== 'string' || !quote.q || !['c', 'd', 'dp', 't'].every(k => Number.isFinite(quote.q[k])) || !(quote.q.c > 0)) quote = null;
+// ---------- 주식 시세 (야후 실시간 + Finnhub 예비) ----------
+const validQ = x => !!(x && typeof x.sym === 'string' && x.q && ['c', 'd', 'dp', 't'].every(k => Number.isFinite(x.q[k])) && x.q.c > 0);
+// quote: Finnhub 값, live: 야후 스트림 값. 둘 다 {sym, q:{c,d,dp,t(UNIX 초)}}이고, 화면에는 t가 더 늦은 쪽을 쓴다.
+let quote = store.get('quote', null), live = store.get('qlive', null), quoteErr = '', quoteBusy = false, nextQuote = 0;
+if (!validQ(quote)) quote = null;
+if (!validQ(live)) live = null;
 const QERR = { 401: '키를 확인해 주세요', 403: '이 종목은 쓸 수 없어요', 429: '요청이 많아 잠시 쉬어요', nosym: '종목을 찾지 못했어요' };
 // 미국 정규장(뉴욕 09:30~16:00, 월~금)인지. 서머타임은 Intl이 알아서 처리한다. 공휴일은 모른다.
 function marketOpen(now) {
@@ -935,6 +943,13 @@ function marketOpen(now) {
     .formatToParts(now).map(x => [x.type, x.value]));
   const m = (+p.hour % 24) * 60 + +p.minute;
   return p.weekday !== 'Sat' && p.weekday !== 'Sun' && m >= 570 && m < 960;
+}
+// 체결 시각(UNIX 초)을 뉴욕 시간으로 바꿔 장 구분 이름을 정한다. 야후 스트림의 장 구분 필드는 믿지 않는다.
+function sessionName(sec) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    .formatToParts(new Date(sec * 1000)).map(x => [x.type, x.value]));
+  const m = (+p.hour % 24) * 60 + +p.minute;
+  return m >= 1200 || m < 240 ? '데이마켓' : m < 570 ? '프리마켓' : m < 960 ? '정규장' : '애프터마켓';
 }
 async function fetchQuote() {
   const { finKey: key, finSym: sym } = S;
@@ -960,7 +975,9 @@ async function fetchQuote() {
 }
 function renderQuote() {
   $('#quote').dataset.c = S.finColor;
-  const q = S.finKey && quote && quote.sym === S.finSym ? quote.q : null, t = q && new Date(q.t * 1000), up = q ? Math.sign(q.d) : 0;
+  // 실시간 값은 야후 표기로 맞춰 본다: BRK.B와 BRK-B는 같은 구독이라 표기만 바꿔도 받은 값을 버리지 않는다.
+  const f = S.finKey && quote && quote.sym === S.finSym ? quote.q : null, l = S.finLive && live && live.sym === yahooSym(S.finSym) ? live.q : null;
+  const useLive = !!l && (!f || l.t >= f.t), q = useLive ? l : f, t = q && new Date(q.t * 1000), up = q ? Math.sign(q.d) : 0;
   $('#qs').textContent = S.finSym;
   $('#qp').textContent = q ? '$' + q.c.toFixed(2) : '';
   $('#qc').dataset.d = ['down', 'flat', 'up'][up + 1];
@@ -968,11 +985,131 @@ function renderQuote() {
   const age = q ? Date.now() - q.t * 1000 : Infinity;
   // 기기 시계가 조금 느려 시세 시각이 앞서 보여도(1분까지) 장중으로 본다.
   const open = marketOpen(new Date()) && age > -6e4 && age < 18e5;
-  // Finnhub t는 마지막 거래/종가의 UNIX 초다. 거래일을 추정해 보정하지 않고 날짜·요일·시간 모두 KST로 표시한다.
+  // 실시간 값은 마지막 체결이 15분 이내일 때만 장 구분 이름을 쓰고, 그보다 오래되면 장 마감으로 본다.
+  const liveFresh = useLive && age > -6e5 && age < 9e5;
+  qFreshTill = liveFresh ? q.t * 1000 + 9e5 : 0;
+  // t는 마지막 거래/종가의 UNIX 초다. 거래일을 추정해 보정하지 않고 날짜·요일·시간 모두 KST로 표시한다.
   const kp = t && Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value]));
   const stamp = kp ? `${kp.month}/${kp.day}(${{ Sun: '일', Mon: '월', Tue: '화', Wed: '수', Thu: '목', Fri: '금', Sat: '토' }[kp.weekday]}) ${p2(+kp.hour % 24)}:${kp.minute}` : '';
-  $('#qm').textContent = !S.finKey ? '설정에서 Finnhub 키를 넣어 주세요'
-    : [q ? (open ? '장중' : '장 마감') + ' · ' + stamp : !quoteErr ? '불러오는 중…' : '', quoteErr && (QERR[quoteErr] || '연결이 안 돼요 · 다시 시도 중')].filter(Boolean).join(' · ');
+  const err = S.finKey && quoteErr && !liveFresh ? QERR[quoteErr] || '연결이 안 돼요 · 다시 시도 중' : '';
+  $('#qm').textContent = q ? [(useLive ? (liveFresh ? sessionName(q.t) : '장 마감') : open ? '장중' : '장 마감') + ' · ' + stamp, err].filter(Boolean).join(' · ')
+    : err || (S.finLive && wsFails >= 2 ? '실시간 연결이 안 돼요 · 다시 시도 중' : S.finKey || S.finLive ? '불러오는 중…' : '설정에서 Finnhub 키를 넣어 주세요');
+}
+
+// ---------- 야후 실시간 스트림 (비공식: 예고 없이 바뀌거나 끊길 수 있어 모든 실패는 조용히 버리고 Finnhub 값으로 남는다) ----------
+const LIVE_URL = 'wss://streamer.finance.yahoo.com/?version=2';
+// 메시지는 base64 protobuf. 필요한 필드(1 종목, 2 가격, 3 시각, 8 등락률, 12 등락액)만 읽고, 어긋나면 던지지 않고 null을 돌려 그 메시지만 버린다.
+function decodeTick(b64, nowMs) {
+  try {
+    if (typeof b64 !== 'string' || !b64 || b64.length > 2048) return null;
+    const bin = atob(b64.replace(/-/g, '+').replace(/_/g, '/')), n = bin.length, u8 = new Uint8Array(n);
+    for (let k = 0; k < n; k++) u8[k] = bin.charCodeAt(k);
+    const dv = new DataView(u8.buffer);
+    let i = 0;
+    const varint = () => {
+      let v = 0, m = 1;
+      for (let k = 0; k < 10; k++) { if (i >= n) throw 0; const b = u8[i++]; v += (b & 127) * m; if (b < 128) return v; m *= 128; }
+      throw 0;
+    };
+    const o = {};
+    while (i < n) {
+      const key = varint(), f = Math.floor(key / 8), w = key % 8;
+      if (w === 0) { const v = varint(); if (f === 3) o.t = v % 2 ? -(v + 1) / 2 : v / 2; } // sint64 지그재그
+      else if (w === 1) i += 8;
+      else if (w === 5) { if (i + 4 > n) throw 0; if (f === 2) o.c = dv.getFloat32(i, true); else if (f === 8) o.dp = dv.getFloat32(i, true); else if (f === 12) o.d = dv.getFloat32(i, true); i += 4; }
+      else if (w === 2) {
+        const len = varint();
+        if (i + len > n) throw 0;
+        if (f === 1 && len > 0 && len <= 32) o.s = String.fromCharCode(...u8.subarray(i, i + len)).toUpperCase();
+        i += len;
+      } else throw 0;
+      if (i > n) throw 0;
+    }
+    // 시각은 지금 기준 미래 10분·과거 10일 안만 받는다(기기 시계가 크게 틀렸거나 값이 깨진 경우를 거른다).
+    if (!o.s || !Number.isFinite(o.c) || !(o.c > 0) || !Number.isFinite(o.t) || o.t > nowMs + 6e5 || o.t < nowMs - 864e6) return null;
+    // 등락은 없을 수 있다(protobuf는 0인 값을 생략한다): 없다고 가격까지 버리지 않고 받는 쪽에서 채운다. 있는데 깨진 값이면 버린다.
+    const has = 'd' in o && 'dp' in o;
+    if (has && !(Number.isFinite(o.d) && Number.isFinite(o.dp))) return null;
+    return { s: o.s, c: o.c, d: has ? o.d : null, dp: has ? o.dp : null, ms: o.t };
+  } catch (e) { return null; }
+}
+// 야후는 BRK.B를 BRK-B로 쓴다. 미국 주식의 클래스 표기만 바꾸고 005930.KS 같은 거래소 접미사는 그대로 둔다.
+const yahooSym = s => String(s || '').toUpperCase().replace(/^([A-Z]+)\.([A-Z])$/, '$1-$2');
+let qFreshTill = 0, wsWant = '';
+let ws = null, wsSym = '', wsUp = false, wsBorn = 0, wsAct = 0, wsNext = 0, wsDelay = 5000, wsFails = 0, liveDirty = false, liveSaveDirty = false, liveSaved = 0;
+const liveWanted = () => S.finLive && !!S.finSym && document.visibilityState === 'visible' && !document.documentElement.hasAttribute('data-night');
+// 낡은 소켓의 늦은 이벤트가 새 상태를 덮지 않도록 핸들러부터 뗀다.
+function liveClose() {
+  const w = ws; ws = null; wsSym = ''; wsUp = false;
+  if (!w) return;
+  w.onopen = w.onmessage = w.onerror = w.onclose = null;
+  try { w.close(); } catch (e) {}
+}
+// 실패하면 5초부터 두 배씩, 최대 5분 뒤에 다시 연다.
+function liveFail(t) {
+  liveClose(); wsFails++; wsNext = t + wsDelay; wsDelay = Math.min(wsDelay * 2, 3e5); liveDirty = true;
+}
+function liveOpen(t, sym) {
+  let w;
+  try { w = new WebSocket(LIVE_URL); } catch (e) { liveFail(t); return; }
+  ws = w; wsSym = sym; wsUp = false; wsBorn = wsAct = t;
+  w.onopen = () => {
+    if (w !== ws) return;
+    wsUp = true; wsAct = Date.now();
+    try { w.send(JSON.stringify({ subscribe: [sym] })); } catch (e) { liveFail(Date.now()); }
+  };
+  w.onmessage = ev => { if (w === ws) try { liveMsg(ev.data); } catch (e) {} };
+  w.onerror = w.onclose = () => { if (w === ws) liveFail(Date.now()); };
+}
+function liveMsg(data) {
+  const t = Date.now();
+  let b = data;
+  if (typeof b === 'string' && b.charCodeAt(0) === 123) { // {"type":"pricing","message":"..."}
+    try { const j = JSON.parse(b); b = j && j.type === 'pricing' ? j.message : null; } catch (e) { return; }
+  }
+  const k = decodeTick(b, t);
+  if (!k || k.s !== wsSym || k.s !== yahooSym(S.finSym)) return;
+  // 쓸 수 있는 가격을 받았을 때만 살아 있다고 본다: 가격 아닌 메시지만 오는 연결이 재시도 간격과 무소식 기한을 계속 되돌리지 않게 한다.
+  wsAct = t; wsDelay = 5000; wsFails = 0;
+  const prev = live && live.sym === k.s ? live : null;
+  // 늦게 도착한 옛 체결이 더 새 값을 덮지 않게 한다.
+  if (prev && k.ms < (prev.ms || prev.q.t * 1000)) return;
+  let d = k.d, dp = k.dp;
+  if (d == null) {
+    // 등락이 빠진 틱: 직전 값에서 기준 종가(가격 - 등락)를 되짚어 다시 계산한다. 직전 값이 없으면 생략된 값의 기본인 0.
+    const base = prev ? prev.q.c - prev.q.d : 0;
+    d = base > 0 ? k.c - base : 0; dp = base > 0 ? d / base * 100 : 0;
+  }
+  live = { sym: k.s, ms: k.ms, q: { c: k.c, d, dp, t: Math.floor(k.ms / 1000) } };
+  liveDirty = liveSaveDirty = true;
+}
+function liveSave(t) {
+  liveSaved = t; liveSaveDirty = false;
+  store.set('qlive', live);
+}
+// 1초 틱에서 돈다: 연결 조건 확인, 화면 갱신(1초에 한 번 이하), 저장(30초에 한 번 이하).
+function liveSync(now) {
+  const t = now.getTime();
+  if (!liveWanted()) {
+    if (ws) liveClose();
+    wsNext = 0; wsDelay = 5000; wsFails = 0;
+    if (liveSaveDirty) liveSave(t);
+  } else {
+    const sym = yahooSym(S.finSym);
+    // 종목이 바뀌면 새로 구독한다. 소켓이 없는 실패 대기 중에도 이전 종목의 대기 시간을 물려받지 않는다.
+    if (sym !== wsWant) { wsWant = sym; liveClose(); wsNext = 0; wsDelay = 5000; wsFails = 0; liveDirty = true; }
+    // 기기 시계가 뒤로 가도 기한이 멎지 않게 한다.
+    if (t < wsAct) wsAct = t;
+    if (t < wsBorn) wsBorn = t;
+    if (wsNext > t + 3e5) wsNext = t;
+    if (ws && !wsUp && t - wsBorn > 15e3) liveFail(t);
+    else if (ws && t - wsAct > 3e5) { liveClose(); wsNext = 0; } // 5분 무소식: 끊고 다시 연다(실패로 세지 않는다)
+    if (!ws && t >= wsNext) liveOpen(t, sym);
+    if (liveSaveDirty && (t - liveSaved >= 3e4 || t < liveSaved)) liveSave(t);
+  }
+  // 새 틱이 없어도 15분 기준을 넘기면 바로 "장 마감"으로 바꾼다(분 단위 갱신만 기다리면 최대 1분 늦는다).
+  if (qFreshTill && t >= qFreshTill) liveDirty = true;
+  if (liveDirty) { liveDirty = false; renderQuote(); }
 }
 
 // 위치 지정: 프리셋과 검색 결과가 함께 쓴다
@@ -1193,6 +1330,8 @@ $('#nightBtn').addEventListener('click', () => {
   applyNight(new Date());
 });
 document.addEventListener('visibilitychange', () => {
+  // 숨겨지면 타이머가 느려지므로 틱을 기다리지 않고 바로 소켓을 닫고 값을 저장한다.
+  run(new Date(), liveSync);
   if (document.visibilityState !== 'visible') return;
   lastTouch = Date.now();
   lastSky = -Infinity;
@@ -1201,7 +1340,8 @@ document.addEventListener('visibilitychange', () => {
   nextQuote = 0;
   fetchDue();
 });
-window.addEventListener('online', () => { fetchWeather(); nextQuote = 0; });
+window.addEventListener('online', () => { fetchWeather(); nextQuote = 0; if (!ws) { wsNext = 0; wsDelay = 5000; } });
+window.addEventListener('pagehide', () => { if (liveSaveDirty) liveSave(Date.now()); });
 
 // ---------- 터치 감지: 버튼 자동 숨김, 사진 액자 ----------
 // 버튼은 8초 안 만지면 흐려져 사라지고(자리는 그대로), 아무 터치에나 다시 나온다. 숨은 버튼은 터치를 받지 않아서 첫 터치는 나타나게만 한다.
@@ -1373,6 +1513,7 @@ $('#setBtn').addEventListener('click', () => {
   dlg.querySelector(`[name=fmin][value="${S.frameMin}"]`).checked = true;
   dlg.querySelector(`[name=fsec][value="${S.frameSec}"]`).checked = true;
   dlg.querySelector(`[name=fcol][value="${S.finColor}"]`).checked = true;
+  dlg.querySelector(`[name=flive][value="${+S.finLive}"]`).checked = true;
   $('#finKey').value = S.finKey; $('#finKey').type = 'password'; $('#finShow').textContent = '보기'; $('#finShow').setAttribute('aria-pressed', false);
   $('#finSym').value = S.finSym;
   renderPhotoMsg();
@@ -1419,6 +1560,7 @@ dlg.addEventListener('input', e => {
   else if (t.name === 'night') { S.night = t.value === 'off' ? 'off' : 'auto'; manualNight = false; nightWoken = false; }
   else if (t.name === 'fmin' || t.name === 'fsec') S[t.name === 'fmin' ? 'frameMin' : 'frameSec'] = +t.value;
   else if (t.name === 'fcol') S.finColor = t.value;
+  else if (t.name === 'flive') { S.finLive = t.value === '1'; run(new Date(), liveSync); }
   else if (t.closest('#ddRows')) {
     const row = t.closest('.row');
     S.dday[row.dataset.i] = { name: row.querySelector('.ddn').value, date: row.querySelector('.ddd').value };
@@ -1440,7 +1582,7 @@ dlg.addEventListener('change', e => {
     if (SYM.test(v)) S.finSym = v;
     t.value = S.finSym;
   } else return;
-  store.set('settings', S); quoteErr = ''; nextQuote = 0; renderQuote();
+  store.set('settings', S); quoteErr = ''; nextQuote = 0; renderQuote(); run(new Date(), liveSync);
 });
 $('#geoForm').addEventListener('submit', async e => {
   e.preventDefault();
