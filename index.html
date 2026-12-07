@@ -32,15 +32,23 @@ window.deskTheme = (() => {
     const rise = mins(dl.sunrise[i]), set = mins(dl.sunset[i]);
     return rise < set ? { rise, set } : null;
   };
-  const morning = s => { const v = typeof s.morning === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.morning) ? s.morning : '06:00'; return +v.slice(0, 2) * 60 + +v.slice(3); };
+  const hm = (v, d) => { v = typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d; return +v.slice(0, 2) * 60 + +v.slice(3); };
+  const morning = s => hm(s.morning, '06:00');
+  // 야간 시작은 첫 칠(head)과 실행 중이 같은 규칙을 쓰도록 여기서 읽는다. 없거나 깨진 값은 00:00.
+  const nightFrom = s => hm(s.nightFrom, '00:00');
+  // 지금 이후 처음 오는 아침 시작 시각(ms). 수동 야간이 이 시각에 스스로 끝나게 한다. 날짜를 더해 만들어 서머타임에도 맞는다.
+  const nextMorning = (now, s) => {
+    const m = morning(s), at = k => new Date(now.getFullYear(), now.getMonth(), now.getDate() + k, Math.floor(m / 60), m % 60).getTime();
+    return at(0) > +now ? at(0) : at(1);
+  };
   const isLight = (now, s, w) => {
     if (s.screen === 'light' || s.screen === 'dark') return s.screen === 'light';
     const day = sun(now, w), m = now.getHours() * 60 + now.getMinutes();
     return m >= Math.min(morning(s), day ? day.rise : 420) && m < (day ? day.set : 1080);
   };
   const inNight = (now, s, w) => {
-    const day = sun(now, w), m = now.getHours() * 60 + now.getMinutes();
-    const f = day ? day.set + 60 : 1320, t = Math.min(day ? day.rise - 30 : 420, morning(s));
+    // 자는 시간에만 야간이다. 해 뜨고 지는 시각은 쓰지 않는다(w는 호출부 호환용).
+    const m = now.getHours() * 60 + now.getMinutes(), f = nightFrom(s), t = morning(s);
     return f === t ? false : f < t ? m >= f && m < t : m >= f || m < t;
   };
   // framed: 사진 액자가 사진을 보여 주는 중(검은 덮개). 주소창 색은 여기서만 정한다.
@@ -61,11 +69,14 @@ window.deskTheme = (() => {
     const raw = sessionStorage.getItem('desk.reload'); sessionStorage.removeItem('desk.reload');
     const r = JSON.parse(raw), nav = performance.getEntriesByType('navigation')[0];
     if (nav && nav.type === 'reload' && r && Number.isFinite(r.at) && now - r.at >= 0 && now - r.at < 12e4 &&
-      Number.isFinite(r.lastTouch) && r.lastTouch <= +now && typeof r.manualNight === 'boolean' && typeof r.nightWoken === 'boolean') resume = r;
+      Number.isFinite(r.lastTouch) && r.lastTouch <= +now && typeof r.manualNight === 'boolean' && typeof r.nightWoken === 'boolean' &&
+      (r.manualUntil == null || Number.isFinite(r.manualUntil))) resume = r;
   } catch (e) {}
-  const night = !!resume && (resume.manualNight || (s.night !== 'off' && inNight(now, s, w) && now - resume.lastTouch >= (resume.nightWoken ? 6e4 : 18e4)));
+  // 수동 야간 만료: 자동 모드에서 아침 시작이 지났으면 수동으로 칠하지 않는다(만료 필드 없는 옛 형식은 만료 없음).
+  const manualOn = !!resume && resume.manualNight && !(s.night !== 'off' && resume.manualUntil != null && +now >= resume.manualUntil);
+  const night = !!resume && (manualOn || (s.night !== 'off' && inNight(now, s, w) && now - resume.lastTouch >= (resume.nightWoken ? 6e4 : 18e4)));
   paint(now, s, w, night);
-  return { weather, zone, sun, isLight, inNight, paint, resume };
+  return { weather, zone, sun, isLight, inNight, nextMorning, paint, resume };
 })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -501,8 +512,9 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
         <label class="seg"><input type="radio" name="night" value="auto"><span>자동</span></label>
         <label class="seg"><input type="radio" name="night" value="off"><span>끄기</span></label>
       </div></div>
+      <div class="set"><label for="nightFrom">야간 시작</label><input id="nightFrom" name="nightFrom" type="time"></div>
       <div class="set"><label for="morning">아침 시작</label><input id="morning" name="morning" type="time"></div>
-      <p>자동: 해 진 1시간 뒤 ~ 아침 시작(또는 해 뜨기 30분 전), 3분 안 만지면 어두워져요</p>
+      <p>자동: 야간 시작 ~ 아침 시작 사이에 3분 안 만지면 어두워져요</p>
     </section>
     <section>
       <h3>D-day (최대 3개)</h3>
@@ -574,7 +586,7 @@ const GRADES = ['좋음', '보통', '나쁨', '매우나쁨'];
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
 const theme = window.deskTheme;
-const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, screen: 'auto', night: 'auto', morning: '06:00', wake: true,
+const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, screen: 'auto', night: 'auto', morning: '06:00', nightFrom: '00:00', wake: true,
   finKey: '', finSym: 'TQQQ', finColor: 'kr', finLive: true, frameMin: 10, frameSec: 20,
   dday: [{ name: '크리스마스', date: '2026-12-25' }, { name: '', date: '' }, { name: '', date: '' }] }, store.get('settings', {}));
 S.dday = Array.from({ length: 3 }, (_, i) => {
@@ -585,6 +597,7 @@ if (!['auto', 'light', 'dark'].includes(S.screen)) S.screen = 'auto';
 if (!['auto', 'off'].includes(S.night)) S.night = 'auto';
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 if (typeof S.morning !== 'string' || !TIME.test(S.morning)) S.morning = '06:00';
+if (typeof S.nightFrom !== 'string' || !TIME.test(S.nightFrom)) S.nightFrom = '00:00';
 if (typeof S.h12 !== 'boolean') S.h12 = false;
 if (typeof S.wake !== 'boolean') S.wake = true;
 if (!Number.isFinite(S.lat) || !Number.isFinite(S.lon) || Math.abs(S.lat) > 90 || Math.abs(S.lon) > 180) {
@@ -643,12 +656,17 @@ function applyColour(now) {
   theme.paint(now, S, wx, document.documentElement.hasAttribute('data-night'), frameOn);
   if (wasLight !== document.documentElement.hasAttribute('data-light')) { lastSky = -Infinity; applySky(now); }
 }
-// 야간 모드: 일몰 60분 뒤 ~ 일출 30분 전·아침 시작 중 이른 시각. 일출·일몰이 없으면 22:00–min(07:00, 아침 시작)
+// 야간 모드: 설정한 야간 시작 ~ 아침 시작(기본 00:00–06:00). 해 뜨고 지는 시각과 무관하다.
 function applyNight(now) {
   const inRange = theme.inNight(now, S, wx);
   const ms = now.getTime();
   if (lastTouch > ms) lastTouch = ms;
   if (!inRange) nightWoken = false;
+  // 자동 모드의 수동 야간은 아침 시작에 끝난다(끄기면 터치 때까지). 시계가 뒤로 가 만료가 하루보다 멀어지면 다시 계산한다.
+  if (manualNight && S.night === 'auto' && manualUntil != null) {
+    if (manualUntil - ms > 864e5) manualUntil = theme.nextMorning(now, S);
+    if (ms >= manualUntil) { manualNight = false; manualUntil = null; }
+  }
   const night = manualNight || (S.night === 'auto' && inRange && ms - lastTouch >= (dlg.open ? 6e5 : nightWoken ? 6e4 : 18e4));
   const wasNight = document.documentElement.hasAttribute('data-night');
   document.documentElement.toggleAttribute('data-night', night);
@@ -721,7 +739,7 @@ function reloadIdle(now) {
   // 저장이 막히면 이번 갱신을 건너뛴다. 04시에 밝은 화면으로 깨우는 것보다 낫다.
   // 자동 규칙이 어차피 밤으로 두는 시각이면 수동 야간은 넘기지 않는다. 그래야 밤새 이어진 화면이 아침 시작에 스스로 끝난다(야간 끄기일 때만 터치 때까지 간다).
   const carryManual = manualNight && !(S.night === 'auto' && theme.inNight(now, S, wx));
-  try { sessionStorage.setItem('desk.reload', JSON.stringify({ at: +now, lastTouch, manualNight: carryManual, nightWoken })); }
+  try { sessionStorage.setItem('desk.reload', JSON.stringify({ at: +now, lastTouch, manualNight: carryManual, manualUntil: carryManual ? manualUntil : null, nightWoken })); }
   catch (e) { return; }
   location.reload();
 }
@@ -1326,8 +1344,9 @@ async function requestWake() {
   } finally { wakePending = false; }
 }
 $('#nightBtn').addEventListener('click', () => {
-  manualNight = true;
-  applyNight(new Date());
+  const now = new Date();
+  manualNight = true; manualUntil = theme.nextMorning(now, S);
+  applyNight(now);
 });
 document.addEventListener('visibilitychange', () => {
   // 숨겨지면 타이머가 느려지므로 틱을 기다리지 않고 바로 소켓을 닫고 값을 저장한다.
@@ -1346,14 +1365,15 @@ window.addEventListener('pagehide', () => { if (liveSaveDirty) liveSave(Date.now
 // ---------- 터치 감지: 버튼 자동 숨김, 사진 액자 ----------
 // 버튼은 8초 안 만지면 흐려져 사라지고(자리는 그대로), 아무 터치에나 다시 나온다. 숨은 버튼은 터치를 받지 않아서 첫 터치는 나타나게만 한다.
 let lastTouch = theme.resume ? theme.resume.lastTouch : Date.now(), swallowAll = 0, swallowTools = 0,
-  manualNight = theme.resume ? theme.resume.manualNight : false, nightWoken = theme.resume ? theme.resume.nightWoken : false;
+  manualNight = theme.resume ? theme.resume.manualNight : false, manualUntil = theme.resume && theme.resume.manualNight ? theme.resume.manualUntil ?? null : null,
+  nightWoken = theme.resume ? theme.resume.nightWoken : false;
 theme.resume = null;
 function poke(e) {
   const tools = $('#tools'), wasNight = document.documentElement.hasAttribute('data-night');
   lastTouch = Date.now();
   if (tools.classList.contains('idle')) { tools.classList.remove('idle'); swallowTools = lastTouch + 350; }
   if (wasNight) {
-    manualNight = false; nightWoken = true;
+    manualNight = false; manualUntil = null; nightWoken = true;
     applyNight(new Date());
     // pointerdown에는 덮개를 남기고, 손을 뗀 뒤 400ms까지 유지한다(길게 눌러도 아래 입력에 초점이 가지 않는다).
     frame.classList.add('dismissed'); frame.hidden = false;
@@ -1509,6 +1529,7 @@ $('#setBtn').addEventListener('click', () => {
   dlg.querySelector(`[name=wake][value="${+S.wake}"]`).checked = true;
   dlg.querySelector(`[name=night][value="${S.night}"]`).checked = true;
   dlg.querySelector(`[name=screen][value="${S.screen}"]`).checked = true;
+  $('#nightFrom').value = S.nightFrom;
   $('#morning').value = S.morning;
   dlg.querySelector(`[name=fmin][value="${S.frameMin}"]`).checked = true;
   dlg.querySelector(`[name=fsec][value="${S.frameSec}"]`).checked = true;
@@ -1557,7 +1578,7 @@ dlg.addEventListener('input', e => {
     else { const lock = wake; wake = null; if (lock) lock.release().catch(() => {}); }
   }
   else if (t.name === 'screen') S.screen = ['auto', 'light', 'dark'].includes(t.value) ? t.value : 'auto';
-  else if (t.name === 'night') { S.night = t.value === 'off' ? 'off' : 'auto'; manualNight = false; nightWoken = false; }
+  else if (t.name === 'night') { S.night = t.value === 'off' ? 'off' : 'auto'; manualNight = false; manualUntil = null; nightWoken = false; }
   else if (t.name === 'fmin' || t.name === 'fsec') S[t.name === 'fmin' ? 'frameMin' : 'frameSec'] = +t.value;
   else if (t.name === 'fcol') S.finColor = t.value;
   else if (t.name === 'flive') { S.finLive = t.value === '1'; run(new Date(), liveSync); }
@@ -1567,12 +1588,13 @@ dlg.addEventListener('input', e => {
   } else return;
   store.set('settings', S); applyAll();
 });
-// 아침 시작·키·종목은 입력을 마쳤을 때(change) 저장한다
+// 야간 시작·아침 시작·키·종목은 입력을 마쳤을 때(change) 저장한다
 dlg.addEventListener('change', e => {
   const t = e.target;
-  if (t.name === 'morning') {
-    S.morning = TIME.test(t.value) ? t.value : '06:00';
-    t.value = S.morning;
+  if (t.name === 'morning' || t.name === 'nightFrom') {
+    const d = t.name === 'morning' ? '06:00' : '00:00';
+    S[t.name] = TIME.test(t.value) ? t.value : d;
+    t.value = S[t.name];
     store.set('settings', S); applyAll();
     return;
   }
