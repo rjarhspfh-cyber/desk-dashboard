@@ -9,6 +9,65 @@
 <meta name="theme-color" content="#0a0b0d">
 <meta name="mobile-web-app-capable" content="yes">
 <title>탁상 대시보드</title>
+<script>
+// 첫 칠과 실행 중 화면이 같은 규칙을 쓰도록, 색·해 시각 계산은 여기 한 곳에 둔다.
+window.deskTheme = (() => {
+  const read = k => { try { return JSON.parse(localStorage.getItem('desk.' + k)); } catch (e) { return null; } };
+  // 예보 시각 문자열은 기기 시계와 맞아야 하므로 기기의 시간대로 요청한다. 이름을 못 읽거나 이상하면 서울(예전 값).
+  const zone = () => {
+    let z = ''; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
+    return typeof z === 'string' && /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(z) ? z : 'Asia/Seoul';
+  };
+  // 받아 둔 시간대가 지금 요청할 시간대와 다르면 시각이 어긋나므로 쓰지 않는다. 시간대 기록이 없는 예전 값은 서울.
+  const weather = (w, s) => w && w.lat === s.lat && w.lon === s.lon && (w.z ?? 'Asia/Seoul') === zone() && Number.isFinite(w.t) && w.f && w.f.current &&
+    [w.f.current.temperature_2m, w.f.current.apparent_temperature].every(Number.isFinite) &&
+    ['time', 'temperature_2m', 'precipitation_probability', 'weather_code'].every(k => w.f.hourly && Array.isArray(w.f.hourly[k])) &&
+    ['time', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_probability_max', 'weather_code'].every(k => w.f.daily && Array.isArray(w.f.daily[k])) &&
+    w.f.hourly.time.every(t => typeof t === 'string') && w.f.daily.time.every(t => typeof t === 'string') ? w : null;
+  const sun = (now, w) => {
+    const p = n => String(n).padStart(2, '0'), day = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+    const dl = w && w.f.daily, i = dl && [dl.time, dl.sunrise, dl.sunset].every(Array.isArray) ? dl.time.indexOf(day) : -1;
+    if (i < 0) return null;
+    const mins = v => { const m = typeof v === 'string' && /^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):([0-5]\d)$/.exec(v); return m && v.startsWith(day + 'T') ? +m[1] * 60 + +m[2] : NaN; };
+    const rise = mins(dl.sunrise[i]), set = mins(dl.sunset[i]);
+    return rise < set ? { rise, set } : null;
+  };
+  const morning = s => { const v = typeof s.morning === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.morning) ? s.morning : '06:00'; return +v.slice(0, 2) * 60 + +v.slice(3); };
+  const isLight = (now, s, w) => {
+    if (s.screen === 'light' || s.screen === 'dark') return s.screen === 'light';
+    const day = sun(now, w), m = now.getHours() * 60 + now.getMinutes();
+    return m >= Math.min(morning(s), day ? day.rise : 420) && m < (day ? day.set : 1080);
+  };
+  const inNight = (now, s, w) => {
+    const day = sun(now, w), m = now.getHours() * 60 + now.getMinutes();
+    const f = day ? day.set + 60 : 1320, t = Math.min(day ? day.rise - 30 : 420, morning(s));
+    return f === t ? false : f < t ? m >= f && m < t : m >= f || m < t;
+  };
+  // framed: 사진 액자가 사진을 보여 주는 중(검은 덮개). 주소창 색은 여기서만 정한다.
+  const paint = (now, s, w, night, framed) => {
+    const root = document.documentElement, light = !night && isLight(now, s, w), scheme = light ? 'light' : 'dark';
+    root.toggleAttribute('data-night', night); root.toggleAttribute('data-light', light);
+    const meta = document.querySelector('meta[name=color-scheme]'), bar = document.querySelector('meta[name=theme-color]');
+    const bg = night ? '#050504' : framed ? '#000' : light ? '#f4efe5' : '#0a0b0d';
+    if (meta.content !== scheme) meta.content = scheme;
+    if (bar.content !== bg) bar.content = bg;
+  };
+  const s = Object.assign({ lat: 37.5665, lon: 126.9780 }, read('settings'));
+  if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon) || Math.abs(s.lat) > 90 || Math.abs(s.lon) > 180) { s.lat = 37.5665; s.lon = 126.9780; }
+  const now = new Date(), w = weather(read('wx'), s);
+  let resume = null;
+  // 04시 앱 새로고침만 한 번 이어 받는다. 수동 새로고침·오래된 표식은 새 방문이다.
+  try {
+    const raw = sessionStorage.getItem('desk.reload'); sessionStorage.removeItem('desk.reload');
+    const r = JSON.parse(raw), nav = performance.getEntriesByType('navigation')[0];
+    if (nav && nav.type === 'reload' && r && Number.isFinite(r.at) && now - r.at >= 0 && now - r.at < 12e4 &&
+      Number.isFinite(r.lastTouch) && r.lastTouch <= +now && typeof r.manualNight === 'boolean' && typeof r.nightWoken === 'boolean') resume = r;
+  } catch (e) {}
+  const night = !!resume && (resume.manualNight || (s.night !== 'off' && inNight(now, s, w) && now - resume.lastTouch >= (resume.nightWoken ? 6e4 : 18e4)));
+  paint(now, s, w, night);
+  return { weather, zone, sun, isLight, inNight, paint, resume };
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -17,13 +76,21 @@
 /* VOICE: 조용한 계기판 — 말수가 적고, 밤새 켜 둬도 눈에 거슬리지 않는 책상 위 시계.
    IDEA: 시계가 주인공, 날씨와 메모는 곁눈으로 읽는 보조 정보. 밤에는 시계와 다음 메모만 남긴다.
    PICTURE: 먹빛 유리판 위에 큰 숫자가 떠 있고, 가는 선 아래로 작은 글씨가 가지런히 놓인 계기판.
-   COLOUR: 거의 검은 바탕에 따뜻한 호박색 포인트 하나. 대기질 등급색만 예외로 쓴다.
+   COLOUR: 밤은 먹빛 유리·호박색, 낮은 따뜻한 종이·짙은 잉크·구운 호박색. 대기질 등급색만 예외로 쓴다.
    TYPE: IBM Plex Sans KR(없으면 시스템 한글 산세리프), 모든 숫자는 tabular-nums, 시계만 가볍고 크게.
    LAYOUT: 세로는 시계 → 날씨 → D-day → 메모, 가로는 왼쪽 시계·D-day / 오른쪽 날씨·메모. */
 *{box-sizing:border-box;margin:0}
 :root{--bg:#0a0b0d;--panel:#14161a;--line:#25282e;--ink:#ece9e3;--dim:#948f87;--accent:#f2b84b;--on-accent:#1a1204;
   --sun:#f2b84b;--cloud:#a9afb7;--rain:#6fb2ff;--moon:#d9dde6;--g0:#5aa9ff;--g1:#4cc38a;--g2:#ff8a4c;--g3:#ff5c5c;
   --up:var(--g3);--down:var(--g0);--clock:min(27vw,15vh);color-scheme:dark}
+:root[data-light]:not([data-night]){--bg:#f4efe5;--panel:#eee7da;--line:#807565;--ink:#28251f;--dim:#62594d;--accent:#805007;--on-accent:#fff7e6;
+  --sun:#805007;--cloud:#666b70;--rain:#245f91;--moon:#595d78;--g0:#215d98;--g1:#236747;--g2:#984510;--g3:#a02f32;color-scheme:light}
+:root[data-light] #sky{--sa:#f4efe5;--sb:#f4efe5;--pat:98,117,139}
+:root[data-light] input::placeholder{color:var(--dim);opacity:1}
+/* 완료한 메모도 정보라 종이색에서는 흐리지 않고 취소선만 남긴다. */
+:root[data-light] #list .done button.tx{opacity:1}
+:root[data-light] dialog::backdrop{background:rgba(40,37,31,.38)}
+:root[data-light] #toast{box-shadow:0 4px 18px rgba(40,37,31,.22)}
 :root[data-night]{--bg:#050504;--panel:#0b0a08;--line:#14120f;--ink:#6e675d;--dim:#4d483f;--accent:#6e675d;--on-accent:#050504;
   --sun:#6e675d;--cloud:#4d483f;--rain:#4d483f;--moon:#6e675d}
 html,body{height:100%}
@@ -67,9 +134,6 @@ input[type=text],input[type=search],input[type=date],input[type=time],input[type
 #sec{color:var(--accent);font-weight:400}
 #ampm:empty{display:none}
 #date{font-size:1.5rem;margin-top:.7rem;color:var(--ink)}
-#living{margin-top:.9rem;font-size:.8rem;color:var(--dim);max-width:100%}
-#living .info-label{width:3.6rem}
-#living .info-value[data-warning]{color:var(--g2)}
 #next{display:none;margin-top:1.5rem;text-align:center}
 #next small{display:block;font-size:.9rem;color:var(--dim)}
 #next b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-weight:400;font-size:calc(var(--clock)*.26);line-height:1.2;overflow-wrap:anywhere}
@@ -107,25 +171,23 @@ input[type=text],input[type=search],input[type=date],input[type=time],input[type
 .meta{display:grid;gap:.1rem;color:var(--dim);font-size:.95rem}
 .meta b{color:var(--ink);font-weight:500;font-size:1.15rem}
 .now+#tip{margin-top:.4rem}
-#tip,#dust{font-size:.9rem}
-.info-row{display:flex;align-items:baseline;gap:.5rem;min-width:0;line-height:1.45}
-.info-row+.info-row{margin-top:.12rem}
-.info-label{flex:none;width:3.1rem;text-align:center;font-size:.72rem;color:var(--dim);background:var(--panel);border:1px solid var(--line);border-radius:.25rem;line-height:1.5}
-.info-value{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#wx.both-advisories #umbrella{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:keep-all}
-#dust{margin-top:.3rem;color:var(--dim)}
+#tip{font-size:.95rem;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
+#when{font-size:.8rem;color:var(--dim);margin-top:.1rem}
 #nightHint{display:none;margin-top:1.3rem;font-size:.85rem;color:var(--dim)}
 :root[data-night] #nightHint{display:block}
-#dust[data-g="2"],#umbrella [data-g="2"]{color:var(--g2)}#dust[data-g="3"],#umbrella [data-g="3"]{color:var(--g3)}
+#when [data-g="2"]{color:var(--g2)}#when [data-g="3"]{color:var(--g3)}
 .chips{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
 .chip{--gc:var(--dim);display:flex;align-items:center;gap:.45rem;min-height:2.2rem;padding:0 .8rem;border:1px solid var(--gc);border-radius:2rem;font-size:.9rem}
 .chip[data-g="0"]{--gc:var(--g0)}.chip[data-g="1"]{--gc:var(--g1)}.chip[data-g="2"]{--gc:var(--g2)}.chip[data-g="3"]{--gc:var(--g3)}
 .chip i{width:.6rem;height:.6rem;border-radius:50%;background:var(--gc)}
 .chip em{font-style:normal;color:var(--gc);font-weight:500}
-.hours{display:flex;overflow-x:auto;scrollbar-width:none;margin-top:.8rem;border-top:1px solid var(--line);padding-top:.6rem}
-.hr{flex:1 0 3.6rem;display:flex;flex-direction:column;align-items:center;gap:.2rem;font-size:.85rem;color:var(--dim);white-space:nowrap}
-.hr b{font-weight:500;color:var(--ink);font-size:1rem}
+/* 예보 6칸: 칸 너비를 같게 나누고(내용 길이와 무관), 글자는 칸 너비(cqw)를 넘지 않게 눌러서 잘리거나 밀려나지 않게 한다 */
+.hours{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin-top:.8rem;border-top:1px solid var(--line);padding-top:.6rem}
+.hr{min-width:0;container-type:inline-size;display:flex;flex-direction:column;align-items:center;gap:.2rem;font-size:.85rem;color:var(--dim);text-align:center;word-break:keep-all}
+.hr>span:first-child{font-size:min(.85rem,20cqw)}
+.hr b{font-weight:500;color:var(--ink);font-size:1rem;font-size:min(1rem,34cqw);white-space:nowrap}
 .hr .wi{width:1.9rem;height:1.9rem}
+.hr .pop{font-size:min(.85rem,26cqw);white-space:nowrap}
 .hr .rain{color:var(--rain)}
 .days{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-top:.8rem;border-top:1px solid var(--line);padding-top:.6rem}
 .day{display:flex;flex-direction:column;align-items:center;gap:.2rem;font-size:.9rem;color:var(--dim)}
@@ -185,12 +247,12 @@ dialog p:empty{display:none}
 .row{display:flex;gap:.5rem;align-items:center;margin-top:.4rem}
 .row input[type=text]{flex:1}
 label.btn{display:inline-grid;place-items:center;cursor:pointer}
-#geoRes{list-style:none;padding:0;margin-top:.5rem;display:grid;gap:.4rem}
-#geoRes .btn{width:100%;text-align:left}
+#geoRes{list-style:none;padding:0;margin-top:.5rem;display:grid;grid-template-columns:minmax(0,1fr);gap:.4rem}
+#geoRes .btn{width:100%;padding-block:.4rem;text-align:left;overflow-wrap:anywhere}
 
 @media (min-width:900px) and (orientation:landscape){
   dialog{width:min(60rem,calc(100vw - 1.5rem))}
-  .dbody{display:grid;grid-template-columns:1fr 1fr;gap:0 1.6rem;align-items:start}
+  .dbody{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 1.6rem;align-items:start}
   .dbody>div>section:first-child{border-top:0}
 }
 @media (orientation:landscape){
@@ -214,9 +276,14 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
   #temp{font-size:3.6rem}
   .chips{margin-top:.3rem}
   .chip{font-size:.95rem}
-  .hours{margin-top:.4rem;padding-top:.3rem}
-  .hr{flex-basis:4.4rem;display:grid;grid-template-columns:1fr auto;gap:.1rem .25rem;padding:0 .4rem;justify-items:center}
-  .hr .wi{width:1.25rem;height:1.25rem}
+  .hours{margin-top:.3rem;padding-top:.25rem}
+  /* 칸이 약 73px라 한 줄에 다 못 담는다: 시각 / 아이콘·기온 / 강수확률 세 줄. 확률이 없으면 셋째 줄은 높이 0 */
+  .hr{display:grid;grid-template-columns:auto auto;justify-content:center;align-content:start;justify-items:center;gap:0 .25rem;line-height:1.05}
+  .hr>span:first-child,.hr .pop{grid-column:1/-1}
+  .hr .wi{width:min(1.1rem,24cqw);height:min(1.1rem,24cqw)}
+  .hr b{font-size:min(1rem,24cqw)}
+  .hr .pop{font-size:min(.8rem,24cqw)}
+  .hr .pop:not(:empty){margin-top:.05rem}
   .days{margin-top:.4rem;padding-top:.4rem}
   .day{display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;column-gap:.5rem;font-size:.9rem}
   .day>span:nth-child(2){grid-row:1/4;grid-column:1}
@@ -229,14 +296,12 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
   #list li{min-height:44px}
   #toast{left:1.5rem;transform:none}
 }
-/* 주소창이 있는 약 490px 높이: 알림이 있으면 3일 예보가 메모를 한 줄로 밀어내므로 숨긴다. 600px에서는 다 들어간다 */
-@media (orientation:landscape) and (min-width:960.02px) and (max-height:520px){#wx.both-advisories .days{display:none}}
-/* D-day가 3개면 왼쪽 칸이 넘쳐 시세가 화면 밖으로 밀리므로 생활 정보를 숨긴다 */
-@media (orientation:landscape){#app:has(#dday .dd:nth-child(3)) #living{display:none}}
+/* 주소창이 있는 약 490px 높이: 둘째 줄이 있으면 3일 예보가 메모를 한 줄 남짓으로 밀어내므로 숨긴다. 600px에서는 다 들어간다 */
+@media (orientation:landscape) and (min-width:960.02px) and (max-height:520px){#tip:has(#when:not([hidden]))~.days{display:none}}
 :root[data-night] #app{display:flex;justify-content:center}
 :root[data-night] .col.l{display:contents}
 :root[data-night] #tools{position:absolute;top:1.3rem;left:1.3rem;right:1.3rem;height:auto}
-:root[data-night] .col.r,:root[data-night] #wx,:root[data-night] #dday,:root[data-night] #quote,:root[data-night] #date,:root[data-night] #living{display:none}
+:root[data-night] .col.r,:root[data-night] #wx,:root[data-night] #dday,:root[data-night] #quote,:root[data-night] #date{display:none}
 :root[data-night] #tools{opacity:.35}
 :root[data-night] #tools.idle{opacity:0}
 :root[data-night] .col,:root[data-night] #app{overflow:hidden}
@@ -261,7 +326,6 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
     <section id="clock" aria-label="시계">
       <div class="time"><span id="hm">--:--</span><span class="sub"><span id="ampm"></span><span id="sec">00</span></span></div>
       <p id="date"></p>
-      <section id="living" aria-label="오늘 생활 정보" hidden></section>
       <p id="next"><small>메모</small><b></b></p>
       <p id="nightHint">화면을 누르면 깨어나요</p>
     </section>
@@ -279,14 +343,13 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
           <div class="meta"><b id="cond"></b><span id="feels"></span><span id="hl"></span><span id="wxAge" hidden></span></div>
         </div>
         <div id="tip">
-          <p class="info-row"><span class="info-label">옷차림</span><span class="info-value" id="wear"></span></p>
-          <p class="info-row" id="umbrellaRow" hidden><span class="info-label">우산</span><span class="info-value" id="umbrella"></span></p>
+          <p id="wear"></p>
+          <p id="when" hidden></p>
         </div>
         <div class="chips" id="air">
           <span class="chip" id="pm10"><i></i>미세먼지 <b></b><em></em></span>
           <span class="chip" id="pm25"><i></i>초미세먼지 <b></b><em></em></span>
         </div>
-        <p id="dust" class="info-row" hidden><span class="info-label">예보</span><span class="info-value" id="dustText"></span></p>
         <div id="hours" class="hours" aria-label="3시간 간격 예보"></div>
         <div id="days" class="days" aria-label="앞으로 3일 예보"></div>
       </div>
@@ -316,6 +379,12 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
     </section>
     <section>
       <h3>화면</h3>
+      <div class="set"><span>화면 색</span><div class="btns" role="group" aria-label="화면 색">
+        <label class="seg"><input type="radio" name="screen" value="auto"><span>자동</span></label>
+        <label class="seg"><input type="radio" name="screen" value="light"><span>밝게</span></label>
+        <label class="seg"><input type="radio" name="screen" value="dark"><span>어둡게</span></label>
+      </div></div>
+      <p>자동: 아침 시작과 일출 중 이른 때부터 일몰까지 밝아져요 · 해 시각을 모르면 07시·18시를 써요</p>
       <div class="set"><span>시계</span><div class="btns" role="group" aria-label="시계">
         <label class="seg"><input type="radio" name="h12" value="0"><span>24시간</span></label>
         <label class="seg"><input type="radio" name="h12" value="1"><span>12시간</span></label>
@@ -388,21 +457,24 @@ const store = {
 
 const PLACES = [['서울', 37.5665, 126.9780], ['부산', 35.1796, 129.0756], ['인천', 37.4563, 126.7052], ['대구', 35.8714, 128.6014],
   ['대전', 36.3504, 127.3845], ['광주', 35.1595, 126.8526], ['울산', 35.5384, 129.3114], ['수원', 37.2636, 127.0286], ['제주', 33.4996, 126.5312]];
-const WMO = {0:['맑음','clear'],1:['대체로 맑음','clear'],2:['구름 조금','partly'],3:['흐림','cloud'],45:['안개','fog'],48:['짙은 안개','fog'],
+// 원형 없는 표라 "constructor" 같은 이상한 코드도 상속값이 아니라 undefined가 되어, 모든 `WMO[code] || 대체값`이 안전하다.
+const WMO = Object.assign(Object.create(null), {0:['맑음','clear'],1:['대체로 맑음','clear'],2:['구름 조금','partly'],3:['흐림','cloud'],45:['안개','fog'],48:['짙은 안개','fog'],
   51:['약한 이슬비','rain'],53:['이슬비','rain'],55:['강한 이슬비','rain'],56:['약한 어는 이슬비','rain'],57:['어는 이슬비','rain'],
   61:['약한 비','rain'],63:['비','rain'],65:['강한 비','rain'],66:['약한 어는 비','rain'],67:['어는 비','rain'],
   71:['약한 눈','snow'],73:['눈','snow'],75:['강한 눈','snow'],77:['싸락눈','snow'],80:['약한 소나기','rain'],81:['소나기','rain'],82:['강한 소나기','rain'],
-  85:['약한 소나기눈','snow'],86:['강한 소나기눈','snow'],95:['뇌우','thunder'],96:['우박 동반 뇌우','thunder'],99:['강한 우박 동반 뇌우','thunder']};
+  85:['약한 소나기눈','snow'],86:['강한 소나기눈','snow'],95:['뇌우','thunder'],96:['우박 동반 뇌우','thunder'],99:['강한 우박 동반 뇌우','thunder']});
 const GRADES = ['좋음', '보통', '나쁨', '매우나쁨'];
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
-const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, night: 'auto', morning: '06:00', wake: true,
+const theme = window.deskTheme;
+const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, screen: 'auto', night: 'auto', morning: '06:00', wake: true,
   finKey: '', finSym: 'TQQQ', finColor: 'kr', frameMin: 10, frameSec: 20,
   dday: [{ name: '크리스마스', date: '2026-12-25' }, { name: '', date: '' }, { name: '', date: '' }] }, store.get('settings', {}));
 S.dday = Array.from({ length: 3 }, (_, i) => {
   const x = Array.isArray(S.dday) && S.dday[i];
   return { name: x && typeof x.name === 'string' ? x.name : '', date: x && typeof x.date === 'string' ? x.date : '' };
 });
+if (!['auto', 'light', 'dark'].includes(S.screen)) S.screen = 'auto';
 if (!['auto', 'off'].includes(S.night)) S.night = 'auto';
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 if (typeof S.morning !== 'string' || !TIME.test(S.morning)) S.morning = '06:00';
@@ -418,7 +490,6 @@ S.finSym = typeof S.finSym === 'string' && SYM.test(S.finSym.trim().toUpperCase(
 if (!['kr', 'us'].includes(S.finColor)) S.finColor = 'kr';
 if (![0, 5, 10, 30].includes(S.frameMin)) S.frameMin = 10;
 if (![10, 20, 30, 60].includes(S.frameSec)) S.frameSec = 20;
-const NIGHT_FROM = 22 * 60, NIGHT_TO = 7 * 60;
 
 // ---------- 순수 계산 ----------
 // 시각 표기: 24시간이면 "07", 12시간이면 오전/오후 + "7"
@@ -458,31 +529,31 @@ function icon(kind, day) {
 
 // ---------- 설정 반영 ----------
 // 오늘 일출·일몰(자정부터의 분). 예보가 없거나 값이 이상하면 null
-function sunToday(now) {
-  const dl = wx && wx.f.daily, i = dl && [dl.time, dl.sunrise, dl.sunset].every(Array.isArray) ? dl.time.indexOf(ymd(now)) : -1;
-  if (i < 0) return null;
-  const mins = v => { const m = /T(\d\d):(\d\d)$/.exec(v); return m ? +m[1] * 60 + +m[2] : NaN; };
-  const rise = mins(dl.sunrise[i]), set = mins(dl.sunset[i]);
-  return rise < set ? { rise, set } : null;
+const sunToday = now => theme.sun(now, wx);
+function applyColour(now) {
+  const wasLight = document.documentElement.hasAttribute('data-light');
+  theme.paint(now, S, wx, document.documentElement.hasAttribute('data-night'), frameOn);
+  if (wasLight !== document.documentElement.hasAttribute('data-light')) { lastSky = -Infinity; applySky(now); }
 }
 // 야간 모드: 일몰 60분 뒤 ~ 일출 30분 전·아침 시작 중 이른 시각. 일출·일몰이 없으면 22:00–min(07:00, 아침 시작)
 function applyNight(now) {
-  const sun = sunToday(now), m = now.getHours() * 60 + now.getMinutes();
-  const [hr, min] = S.morning.split(':').map(Number);
-  const f = sun ? sun.set + 60 : NIGHT_FROM, t = Math.min(sun ? sun.rise - 30 : NIGHT_TO, hr * 60 + min);
-  const inRange = f === t ? false : f < t ? (m >= f && m < t) : (m >= f || m < t);
+  const inRange = theme.inNight(now, S, wx);
   const ms = now.getTime();
   if (lastTouch > ms) lastTouch = ms;
   if (!inRange) nightWoken = false;
   const night = manualNight || (S.night === 'auto' && inRange && ms - lastTouch >= (dlg.open ? 6e5 : nightWoken ? 6e4 : 18e4));
   const wasNight = document.documentElement.hasAttribute('data-night');
   document.documentElement.toggleAttribute('data-night', night);
+  applyColour(now);
   if (night && frameOn) stopFrame();
+  // 덮개는 전환뿐 아니라 밤인데 내려가 있을 때도 올린다: 04시 새로고침 뒤 head가 먼저 밤으로 칠해 전환이 없어도 첫 터치 뒤 400ms 제거 타이머가 돌아야 한다.
+  if (night && (wasNight !== night || frame.hidden)) {
+    // 액자와 같은 투명 덮개가 첫 터치의 초점·click을 대신 받는다.
+    clearTimeout(frameDismissTimer); frame.classList.add('dismissed'); frame.hidden = false;
+  }
   if (wasNight !== night) {
     if (night) {
       if (dlg.open) dlg.close();
-      // 액자와 같은 투명 덮개가 첫 터치의 초점·click을 대신 받는다.
-      clearTimeout(frameDismissTimer); frame.classList.add('dismissed'); frame.hidden = false;
     } else {
       nextQuote = 0;
       stopFrame();
@@ -494,18 +565,22 @@ const SKY = { n: [[5, 6, 10], [8, 9, 13]], dawn: [[16, 22, 36], [38, 28, 30]], d
 // 날씨별 [색, 농도]
 const TINT = { cloud: [[120, 128, 142], .05], rain: [[50, 100, 170], .10], thunder: [[80, 60, 140], .10],
   snow: [[150, 170, 200], .05], fog: [[150, 150, 150], .05] };
+const LIGHT_SKY = { n: [[235, 232, 223], [242, 237, 226]], dawn: [[240, 231, 218], [246, 232, 214]],
+  day: [[241, 239, 231], [247, 242, 231]], dusk: [[237, 229, 224], [244, 229, 213]] };
+const LIGHT_TINT = { cloud: [[135, 141, 148], .035], rain: [[100, 133, 158], .055], thunder: [[129, 112, 150], .055],
+  snow: [[151, 169, 183], .03], fog: [[151, 151, 144], .035] };
 let lastSky = -Infinity;
 function applySky(now) {
   const ms = now.getTime();
   if (ms >= lastSky && ms - lastSky < 3e5) return;
   lastSky = ms;
-  const P = SKY, sun = sunToday(now);
+  const light = document.documentElement.hasAttribute('data-light'), P = light ? LIGHT_SKY : SKY, sun = sunToday(now);
   const rise = sun ? sun.rise : 390, set = sun ? sun.set : 1110, m = now.getHours() * 60 + now.getMinutes();
   const keys = [[rise - 90, 'n'], [rise + 10, 'dawn'], [rise + 120, 'day'], [set - 120, 'day'], [set - 5, 'dusk'], [set + 60, 'n']];
   const i = keys.findIndex(k => m < k[0]);
   let top = P.n[0], bot = P.n[1];
   if (i > 0) { const [a, b] = [keys[i - 1], keys[i]], f = (m - a[0]) / (b[0] - a[0]); top = mix(P[a[1]][0], P[b[1]][0], f); bot = mix(P[a[1]][1], P[b[1]][1], f); }
-  const kind = wx && Date.now() - wx.t <= 3 * 36e5 ? (WMO[wx.f.current.weather_code] || [0, 'cloud'])[1] : 'clear', tint = TINT[kind];
+  const kind = wx && Date.now() - wx.t <= 3 * 36e5 ? (WMO[wx.f.current.weather_code] || [0, 'cloud'])[1] : 'clear', tint = (light ? LIGHT_TINT : TINT)[kind];
   if (tint) { const [c, a] = tint; top = mix(top, c, a); bot = mix(bot, c, a); }
   const sky = $('#sky'), rgb = c => `rgb(${c.map(Math.round)})`;
   sky.style.setProperty('--sa', rgb(top)); sky.style.setProperty('--sb', rgb(bot));
@@ -529,7 +604,18 @@ function applyAll() {
 }
 
 // ---------- 시계 ----------
-let lastMin = -1;
+let lastMin = -1, reloadDay = theme.resume ? ymd(new Date()) : '';
+function reloadIdle(now) {
+  const today = ymd(now);
+  if (reloadDay === today) return;
+  reloadDay = today;
+  // 저장이 막히면 이번 갱신을 건너뛴다. 04시에 밝은 화면으로 깨우는 것보다 낫다.
+  // 자동 규칙이 어차피 밤으로 두는 시각이면 수동 야간은 넘기지 않는다. 그래야 밤새 이어진 화면이 아침 시작에 스스로 끝난다(야간 끄기일 때만 터치 때까지 간다).
+  const carryManual = manualNight && !(S.night === 'auto' && theme.inNight(now, S, wx));
+  try { sessionStorage.setItem('desk.reload', JSON.stringify({ at: +now, lastTouch, manualNight: carryManual, nightWoken })); }
+  catch (e) { return; }
+  location.reload();
+}
 // 한 단계가 값 하나 때문에 던져도 나머지와 다음 tick은 계속 돈다
 const run = (now, ...fns) => { for (const fn of fns) try { fn(now); } catch (e) {} };
 function tick() {
@@ -545,17 +631,12 @@ function tick() {
     // requestWake: 시스템이 화면 켜두기를 풀었으면 1분 안에 다시 켠다.
     run(d, applyNight, applySky, rollTodos, renderDday, renderWeather, renderQuote, requestWake);
     // 늘 켜 둔 앱은 새로 열리지 않으므로 매일 04:00, 10분 이상 손대지 않았을 때 한 번 새로고침해 새 버전을 받는다.
-    if (d.getHours() === 4 && d.getMinutes() === 0 && Date.now() - lastTouch > 6e5 && navigator.onLine && !editing && !dlg.open) location.reload();
+    if (d.getHours() === 4 && d.getMinutes() === 0 && Date.now() - lastTouch > 6e5 && navigator.onLine && !editing && !dlg.open && !$('#addIn').value.trim()) reloadIdle(d);
   }
 }
 
 // ---------- 날씨 ----------
-let wx = store.get('wx', null);
-if (wx && (wx.lat !== S.lat || wx.lon !== S.lon || !Number.isFinite(wx.t) || !wx.f || !wx.f.current ||
-  ![wx.f.current.temperature_2m, wx.f.current.apparent_temperature].every(Number.isFinite) ||
-  !['time', 'temperature_2m', 'precipitation_probability', 'weather_code'].every(k => wx.f.hourly && Array.isArray(wx.f.hourly[k])) ||
-  !['time', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_probability_max', 'weather_code'].every(k => wx.f.daily && Array.isArray(wx.f.daily[k])) ||
-  !wx.f.hourly.time.every(t => typeof t === 'string') || !wx.f.daily.time.every(t => typeof t === 'string'))) wx = null;
+let wx = theme.weather(store.get('wx', null), S);
 // 갱신 일정: 매시 5분 + 0~60초 지터(방금 받았으면 10분 안쪽 슬롯은 건너뜀), 실패하면 2→4→8→…→30분 간격으로 물러난다
 const nextSlot = t => { const d = new Date(t); d.setMinutes(5, 0, 0); if (d.getTime() <= t + 6e5) d.setHours(d.getHours() + 1); return d.getTime() + Math.random() * 6e4; };
 if (wx && wx.t > Date.now() + 6e5) wx.t = 0;
@@ -572,26 +653,35 @@ async function fetchWeather() {
   const { lat, lon } = S, key = lat + ',' + lon;
   if (weatherPending.has(key)) return;
   weatherPending.add(key);
+  const z = theme.zone();
   try {
     const [f, air] = await Promise.all([
-      getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=Asia%2FSeoul&forecast_days=4&past_days=1`).catch(() => null),
-      getJson(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=pm10,pm2_5&hourly=pm10,pm2_5&forecast_days=2&timezone=Asia%2FSeoul`)
+      getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=${encodeURIComponent(z)}&forecast_days=4&past_days=1`).catch(() => null),
+      getJson(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=pm10,pm2_5&hourly=pm10,pm2_5&forecast_days=2&timezone=${encodeURIComponent(z)}`)
         .then(a => ({ a, t: Date.now() })).catch(() => null)
     ]);
     if (lat !== S.lat || lon !== S.lon) return; // 성공·실패 모두 현재 위치 요청만 반영
-    if (!f || !f.current || ![f.current.temperature_2m, f.current.apparent_temperature].every(Number.isFinite) || !f.hourly || !f.daily) throw new Error('bad');
-    wx = { t: Date.now(), lat, lon, f, a: air ? air.a : (wx && wx.a) || null, at: air ? air.t : (wx && wx.at) || 0 };
+    if (z !== theme.zone()) { nextWx = 0; return; } // 받는 사이 기기 시간대가 바뀜: 버리고 실패로 세지 않은 채 다음 확인에서 바로 새로 받는다(기한이 남아 있으면 최대 한 시간 비어 있다)
+    // 시작할 때 캐시에 쓰는 검사와 같은 것으로 새 값을 통째로 확인한 뒤에만 바꾼다. 일부만 온 응답이 좋은 예보를 덮으면 화면이 반만 갱신된다.
+    // 공기질을 못 받았을 때 이전 값을 잇는 건 같은 시간대일 때만: 다른 시간대의 시각 문자열이 섞이면 시각이 어긋난다.
+    const old = wx && (wx.z ?? 'Asia/Seoul') === z ? wx : null;
+    const next = { t: Date.now(), lat, lon, z, f, a: air ? air.a : (old && old.a) || null, at: air ? air.t : (old && old.at) || 0 };
+    if (!theme.weather(next, S)) throw new Error('bad');
+    wx = next;
     store.set('wx', wx);
     fails = 0; nextWx = nextSlot(Date.now());
   } catch (e) {
     if (lat !== S.lat || lon !== S.lon) return;
     fails++; nextWx = Date.now() + Math.min(30, 2 ** fails) * 6e4;
   } finally { weatherPending.delete(key); }
+  lastSky = -Infinity;
   run(new Date(), applyNight, applySky, renderWeather);
 }
 // 기한이 된 날씨·시세만 받는다 (1초마다, 탭에 돌아올 때)
 function fetchDue() {
   const t = Date.now();
+  // 기기 시간대가 바뀌었으면 예전 시간대의 예보는 시각이 어긋나므로 버리고 새로 받는다(공기질도 같은 스냅샷 안이라 함께 버려진다).
+  if (wx && !theme.weather(wx, S)) { wx = null; store.set('wx', null); nextWx = 0; fails = 0; lastSky = -Infinity; run(new Date(), applyNight, applySky, renderWeather); }
   if (t < lastFetchCheck - 6e5) { nextWx = 0; nextQuote = 0; }
   lastFetchCheck = t;
   if (wx && (wx.t > t + 6e5 || wx.at > t + 6e5)) {
@@ -604,17 +694,19 @@ function fetchDue() {
 }
 
 const WEAR = [[-5, '롱패딩·두꺼운 외투'], [4, '패딩·코트'], [11, '코트·니트'], [16, '자켓·가디건'], [22, '긴팔'], [27, '반팔'], [Infinity, '민소매·반팔']];
+// 언제 비·눈이 오는지 한 문장으로. 없으면 ''이고, 있으면 우산을 챙길 때다.
 // 강수 시간값은 해당 시각에 끝나는 한 시간. 현재 비·눈을 우선하고 앞으로 12시간을 본다.
-function umbrellaLine(f, now) {
+// live: 받은 지 얼마 안 된 값. 갱신을 놓친 오래된 관측으로는 '지금'이라 말하지 않고 시간별 예보만 본다.
+function rainLine(f, now, live) {
   const hh = f.hourly, cur = (WMO[f.current.weather_code] || [0, 'cloud'])[1];
-  if (['rain', 'thunder', 'snow'].includes(cur)) return '챙기세요';
+  if (live && ['rain', 'thunder', 'snow'].includes(cur)) return `지금 ${cur === 'snow' ? '눈이' : '비가'} 와요`;
   const future = hh.time.map((t, i) => { const ms = new Date(t).getTime(); return ms > now.getTime() && ms <= now.getTime() + 12 * 36e5 ? i : -1; }).filter(i => i >= 0);
   const wet = future.find(i => hh.precipitation_probability[i] >= 50 || (Array.isArray(hh.precipitation) && hh.precipitation[i] >= 0.5));
   if (wet == null) return '';
   const hr = +hh.time[wet].slice(11, 13), snow = (WMO[hh.weather_code[wet]] || [0, 'rain'])[1] === 'snow';
   // 0시 값은 오늘 23~24시의 강수라 '내일'이 아니라 '자정쯤'이다.
   const when = wet === future[0] ? '곧' : hr === 0 ? '자정쯤' : (hh.time[wet].startsWith(ymd(now)) ? '' : '내일 ') + hourText(hr) + '쯤';
-  return `${when} ${snow ? '눈' : '비'} 소식`;
+  return `${when} ${snow ? '눈이' : '비가'} 와요`;
 }
 // 미세먼지 예보: 현재 시간부터 자정까지 가장 나쁜 등급이 나쁨 이상일 때만 표시.
 // 지금 한 시간만 나쁘면 위의 등급 칸과 같은 말이라 생략하고, 이어지면 언제까지인지만 알린다.
@@ -644,8 +736,7 @@ function dustLine(a, now) {
 
 function renderWeather() {
   $('#wxPlace').textContent = S.place;
-  const err = $('#wxErr'), body = $('#wxBody'), living = $('#living');
-  living.hidden = true; living.textContent = '';
+  const err = $('#wxErr'), body = $('#wxBody');
   if (!wx) {
     body.hidden = true; $('#wxUpd').textContent = '';
     err.hidden = false; err.textContent = !fails ? '날씨를 불러오는 중…' : navigator.onLine ? '날씨를 불러오지 못했어요' : '인터넷 연결 후 표시돼요';
@@ -680,29 +771,29 @@ function renderWeather() {
 
   const cur = a && a.current, ah = a && a.hourly;
   const ai = ah && Array.isArray(ah.time) ? ah.time.indexOf(`${today}T${p2(now.getHours())}:00`) : -1;
-  $('#air').hidden = !a || !Number.isFinite(wx.at) || wx.at > now.getTime() + 6e5 || now.getTime() - wx.at > 3 * 36e5;
+  const airOk = !!a && Number.isFinite(wx.at) && wx.at <= now.getTime() + 6e5 && now.getTime() - wx.at <= 3 * 36e5;
+  let badNow = false;
+  $('#air').hidden = !airOk;
   for (const [sel, key, cuts] of [['#pm10', 'pm10', [30, 80, 150]], ['#pm25', 'pm2_5', [15, 35, 75]]]) {
     const v = ai >= 0 && Array.isArray(ah[key]) && Number.isFinite(ah[key][ai]) ? ah[key][ai] : cur && cur[key];
     const chip = $(sel), ok = Number.isFinite(v);
     const g = ok ? grade(v, cuts) : -1;
     chip.dataset.g = g;
+    badNow ||= g >= 2;
     chip.querySelector('b').textContent = ok ? Math.round(v) : '-';
     chip.querySelector('em').textContent = ok ? GRADES[g] : '';
   }
-  const dust = $('#dust'), line = $('#air').hidden ? null : dustLine(a, now);
-  const ap = c.apparent_temperature, umbrella = stale ? '' : umbrellaLine(f, now), both = !!umbrella && !!line;
-  // 우산·미세먼지 예보가 함께 있으면 우산 줄 하나(알림)로 합친다. 미세먼지 부분만 등급색.
-  dust.hidden = !line || both;
-  $('#dustText').textContent = line ? line.text : '';
-  if (line) dust.dataset.g = line.g;
+  const ap = c.apparent_temperature, line = airOk ? dustLine(a, now) : null, rain = stale ? '' : rainLine(f, now, age <= 54e5);
+  // 챙길 것은 한 문장에, 언제인지는 작은 둘째 줄에 둔다. 지금 한 시간만 나쁜 공기는 아래 등급 칸이 이미 말하므로 둘째 줄에 되풀이하지 않는다.
+  // 오래된 스냅샷이라 둘째 줄이 '지금'을 못 말해도, 위에 비·눈 아이콘이 떠 있으면 우산은 권한다.
+  const take = [(rain || (!stale && ['rain', 'thunder', 'snow'].includes(kind))) && '우산', (airOk && badNow || line) && '마스크'].filter(Boolean).join('·'), when = $('#when');
   $('#tip').hidden = stale;
-  $('#wear').textContent = WEAR.find(w => ap <= w[0])[1];
-  $('#umbrellaRow').hidden = !umbrella;
-  $('#umbrellaRow .info-label').textContent = both ? '알림' : '우산';
-  const um = $('#umbrella');
-  um.textContent = both ? (umbrella === '챙기세요' ? '우산 챙기세요' : umbrella) + ' · ' : umbrella;
-  if (both) { const d = h('span', '', line.text); d.dataset.g = line.g; um.append(d); }
-  $('#wx').classList.toggle('both-advisories', both);
+  $('#wear').textContent = WEAR.find(w => ap <= w[0])[1] + (take ? ` 차림에 ${take} 챙기세요` : ' 차림이 좋아요');
+  const dust = line && h('span', '', line.text);
+  if (dust) dust.dataset.g = line.g;
+  when.textContent = '';
+  for (const part of [rain && h('span', '', rain), dust]) if (part) when.append(when.firstChild ? ' · ' : '', part);
+  when.hidden = !when.firstChild;
 
   const hours = $('#hours'), nextHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1);
   const key = `${nextHour.getFullYear()}-${p2(nextHour.getMonth() + 1)}-${p2(nextHour.getDate())}T${p2(nextHour.getHours())}:00`;
@@ -714,7 +805,7 @@ function renderWeather() {
     const ico = h('span'); ico.innerHTML = icon((WMO[hh.weather_code[i]] || [0, 'cloud'])[1], hh.is_day ? hh.is_day[i] === 1 : c.is_day === 1);
     const ps = hh.precipitation_probability.slice(i, i + 3).filter(Number.isFinite), pop = ps.length ? Math.max(...ps) : null;
     cell.append(h('span', '', hourText(+hh.time[i].slice(11, 13))), ico, h('b', '', Number.isFinite(hh.temperature_2m[i]) ? Math.round(hh.temperature_2m[i]) + '°' : '-'),
-      h('span', pop >= 50 ? 'rain' : '', pop >= 10 ? pop + '%' : ''));
+      h('span', pop >= 50 ? 'pop rain' : 'pop', pop >= 10 ? pop + '%' : ''));
     hours.append(cell);
   }
 
@@ -727,60 +818,6 @@ function renderWeather() {
       h('b', '', [dl.temperature_2m_max[i], dl.temperature_2m_min[i]].map(v => Number.isFinite(v) ? Math.round(v) + '°' : '-').join(' / ')),
       h('span', '', Number.isFinite(dl.precipitation_probability_max[i]) ? '강수 ' + dl.precipitation_probability_max[i] + '%' : ''));
     days.append(cell);
-  }
-
-  // 생활 정보도 같은 갱신·매분 렌더 경로를 쓴다. 전날이 앞에 붙어도 시각으로만 고른다.
-  // 비·미세먼지처럼 오른쪽 날씨에 이미 보이는 나쁜 소식은 되풀이하지 않고, 할 만한 때만 알려 준다.
-  if (!stale) {
-    const rows = [], from = `${today}T${p2(now.getHours())}:${p2(now.getMinutes())}`;
-    if (!$('#air').hidden && ah && ['time', 'pm10', 'pm2_5'].every(k => Array.isArray(ah[k]))) {
-      const daytime = hh.time.map((t, i) => t >= from && t >= today + 'T09:00' && t < today + 'T18:00' ? i : -1).filter(i => i >= 0);
-      let best = null;
-      for (const i of daytime) {
-        const t = hh.time[i], ai = ah.time.indexOf(t), hr = +t.slice(11, 13);
-        if (ai < 0 || ![ah.pm10[ai], ah.pm2_5[ai], hh.precipitation_probability[i], hh.temperature_2m[i]].every(Number.isFinite)) continue;
-        // 두 샘플은 [시작, 시작+2) 구간이며 끝은 18시를 넘지 않는다.
-        const j = hh.time.indexOf(`${today}T${p2(hr + 1)}:00`), aj = j < 0 ? -1 : ah.time.indexOf(hh.time[j]);
-        if (hr > 16 || j < 0 || aj < 0 || ![ah.pm10[aj], ah.pm2_5[aj], hh.precipitation_probability[j], hh.temperature_2m[j]].every(Number.isFinite)) continue;
-        // 강수는 끝 시각의 한 시간까지 확인해 우산 예보와 모순되지 않게 한다.
-        const end = hh.time.indexOf(`${today}T${p2(hr + 2)}:00`);
-        if (end < 0 || [ai, aj].some(k => ah.pm10[k] > 80 || ah.pm2_5[k] > 35) || [i, j, end].some(k =>
-          hh.precipitation_probability[k] >= 50 || (Array.isArray(hh.precipitation) && hh.precipitation[k] >= 0.5) ||
-          ['rain', 'snow', 'thunder'].includes((WMO[hh.weather_code[k]] || [])[1]))) continue;
-        const warmth = (hh.temperature_2m[i] + hh.temperature_2m[j]) / 2;
-        if (!best || warmth > best.warmth) best = { hr, warmth };
-      }
-      if (best) rows.push(['환기', `${hourText(best.hr)}~${hourText(best.hr + 2)}가 좋아요`]);
-    }
-
-    const laundryDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (now.getHours() >= 14 ? 1 : 0));
-    // 10~16시의 일곱 시간값이 모두 있어야 건조를 권한다. 비·눈·뇌우 코드를 함께 확인한다.
-    const laundry = Array.from({ length: 7 }, (_, k) => hh.time.indexOf(`${ymd(laundryDay)}T${p2(10 + k)}:00`));
-    if (!$('#air').hidden && ah && ['time', 'pm10', 'pm2_5'].every(k => Array.isArray(ah[k])) && Array.isArray(hh.relative_humidity_2m) && laundry.every(i => {
-      const ai = i < 0 ? -1 : ah.time.indexOf(hh.time[i]);
-      return i >= 0 && ai >= 0 && [hh.relative_humidity_2m[i], hh.precipitation_probability[i], hh.weather_code[i], hh.temperature_2m[i], ah.pm10[ai], ah.pm2_5[ai]].every(Number.isFinite)
-        && hh.temperature_2m[i] >= 0 && ah.pm10[ai] <= 80 && ah.pm2_5[ai] <= 35;
-    })) {
-      const humid = laundry.reduce((sum, i) => sum + hh.relative_humidity_2m[i], 0) / laundry.length;
-      // 우산 줄과 어긋나지 않게 강수량도 보고, 지금 비·눈이 오면 오늘 빨래는 권하지 않는다.
-      const rain = laundry.some(i => hh.precipitation_probability[i] >= 30 || (Array.isArray(hh.precipitation) && hh.precipitation[i] >= 0.5) || ['rain', 'snow', 'thunder'].includes((WMO[hh.weather_code[i]] || [])[1]))
-        || (now.getHours() < 14 && umbrella === '챙기세요');
-      if (!rain && humid < 65) rows.push([now.getHours() >= 14 ? '내일 빨래' : '빨래', '밖에 널기 좋아요']);
-    }
-
-    const morning = now.getHours() < 9, nextNine = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (morning ? 0 : 1), 9);
-    // 18시가 지났으면 이미 지난 시간의 기온은 빼고 지금부터 본다.
-    const until = ymd(nextNine) + 'T09:00', coldFrom = morning || from > today + 'T18:00' ? from : today + 'T18:00';
-    const cold = hh.time.map((t, i) => t >= coldFrom && t <= until ? hh.temperature_2m[i] : null).filter(Number.isFinite);
-    // 화면에 쓰는 반올림 값으로 판단해 같은 숫자에 다른 안내가 붙지 않게 한다.
-    const low = cold.length ? Math.round(Math.min(...cold)) : Infinity;
-    if (low <= -5) rows.push(['한파', `오늘 ${morning ? '아침' : '밤'} ${low}° · ${low <= -10 ? '동파 주의, 수도 살짝 틀어 두세요' : '보일러 끄지 말고 낮게'}`, low <= -10]);
-    for (const [label, text, warning] of rows) {
-      const row = h('p', 'info-row'), value = h('span', 'info-value', text);
-      if (warning) value.dataset.warning = '';
-      row.append(h('span', 'info-label', label), value); living.append(row);
-    }
-    living.hidden = !rows.length;
   }
 }
 
@@ -841,6 +878,7 @@ function setPlace(name, lat, lon) {
   wx = null; fails = 0; store.set('wx', null);
   $('#curPlace').textContent = name;
   for (const b of $('#presets').children) b.setAttribute('aria-pressed', b.textContent === name);
+  lastSky = -Infinity; applyNight(new Date()); applySky(new Date());
   renderWeather(); fetchWeather();
 }
 
@@ -1030,6 +1068,8 @@ $('#nightBtn').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   lastTouch = Date.now();
+  lastSky = -Infinity;
+  run(new Date(), applyNight, applySky);
   requestWake();
   nextQuote = 0;
   fetchDue();
@@ -1038,7 +1078,9 @@ window.addEventListener('online', () => { fetchWeather(); nextQuote = 0; });
 
 // ---------- 터치 감지: 버튼 자동 숨김, 사진 액자 ----------
 // 버튼은 8초 안 만지면 흐려져 사라지고(자리는 그대로), 아무 터치에나 다시 나온다. 숨은 버튼은 터치를 받지 않아서 첫 터치는 나타나게만 한다.
-let lastTouch = Date.now(), swallowAll = 0, swallowTools = 0, manualNight = false, nightWoken = false;
+let lastTouch = theme.resume ? theme.resume.lastTouch : Date.now(), swallowAll = 0, swallowTools = 0,
+  manualNight = theme.resume ? theme.resume.manualNight : false, nightWoken = theme.resume ? theme.resume.nightWoken : false;
+theme.resume = null;
 function poke(e) {
   const tools = $('#tools'), wasNight = document.documentElement.hasAttribute('data-night');
   lastTouch = Date.now();
@@ -1066,7 +1108,7 @@ function idleCheck(now) {
   applyNight(now);
   const t = now.getTime(), night = document.documentElement.hasAttribute('data-night');
   if (t - lastTouch > (nightWoken ? 6e4 : 8000) && $('#note').hidden) $('#tools').classList.add('idle');
-  if (!frameOn && !night && S.frameMin && photoKeys.length && !dlg.open && t - lastTouch >= S.frameMin * 6e4) startFrame();
+  if (!frameOn && !night && S.frameMin && photoKeys.length && !dlg.open && lastTouch !== frameFailAt && t - lastTouch >= S.frameMin * 6e4) startFrame();
   if (frameOn) {
     const fresh = wx && t - wx.t <= 3 * 36e5;
     $('#fClock').textContent = ($('#ampm').textContent + ' ' + $('#hm').textContent).trim();
@@ -1076,7 +1118,7 @@ function idleCheck(now) {
 
 // ---------- 사진 액자 (IndexedDB에 줄인 사진만 저장) ----------
 const MAXP = 30;
-let dbp = null, photoKeys = [], photoOK = true, photoBusy = false, frameOn = false, frameTimer = 0, frameDismissTimer = 0, frameIdx = 0, frameCur = 0;
+let dbp = null, photoKeys = [], photoOK = true, photoBusy = false, frameOn = false, frameTimer = 0, frameDismissTimer = 0, frameIdx = 0, frameCur = 0, frameFailAt = 0;
 const frame = $('#frame'), frameImgs = frame.querySelectorAll('img'), frameUrls = ['', ''];
 // 터치가 끝난 뒤에도 잠시 투명 덮개를 남겨 Android의 뒤늦은 초점·click을 받는다.
 for (const type of ['pointerup', 'pointercancel', 'click']) frame.addEventListener(type, e => {
@@ -1134,20 +1176,27 @@ async function addPhotos(files) {
     renderPhotoMsg(`${ok}장 추가` + (bad ? ` · ${bad}장은 못 넣었어요` : ''));
   }
 }
+// 못 보여 주는 사진(읽기·디코딩 실패)은 건너뛰고 바로 다음 장을 시도한다. 저장된 장수만큼 시도해도 하나도 못 보였으면 검은 화면에 머물지 않고 액자를 끈다(사진은 지우지 않는다).
 async function nextPhoto() {
   if (!photoKeys.length) return stopFrame();
-  const key = photoKeys[frameIdx++ % photoKeys.length], back = frameImgs[1 - frameCur];
-  let blob;
-  try { blob = await tx('readonly', st => st.get(key)); } catch (e) { return; }
-  if (!frameOn || !(blob instanceof Blob)) return;
-  const url = URL.createObjectURL(blob);
-  back.src = url;
-  try { await back.decode(); } catch (e) { URL.revokeObjectURL(url); return; }
-  if (!frameOn) { URL.revokeObjectURL(url); return; }
-  frameImgs[frameCur].classList.remove('on'); back.classList.add('on');
-  const old = frameUrls[frameCur];
-  frameUrls[1 - frameCur] = url; frameCur = 1 - frameCur;
-  setTimeout(() => URL.revokeObjectURL(old), 2500);
+  for (let n = photoKeys.length; n > 0; n--) {
+    const key = photoKeys[frameIdx++ % photoKeys.length], back = frameImgs[1 - frameCur];
+    let blob;
+    try { blob = await tx('readonly', st => st.get(key)); } catch (e) { continue; }
+    if (!frameOn) return;
+    if (!(blob instanceof Blob)) continue;
+    const url = URL.createObjectURL(blob);
+    back.src = url;
+    try { await back.decode(); } catch (e) { URL.revokeObjectURL(url); continue; }
+    if (!frameOn) { URL.revokeObjectURL(url); return; }
+    frameImgs[frameCur].classList.remove('on'); back.classList.add('on');
+    const old = frameUrls[frameCur];
+    frameUrls[1 - frameCur] = url; frameCur = 1 - frameCur;
+    setTimeout(() => URL.revokeObjectURL(old), 2500);
+    return;
+  }
+  // 이미 보이는 사진이 있으면 그대로 두고 다음 간격에 다시 시도한다. 아무것도 없을 때만 끈다. 이 터치 이후로는 자동으로 다시 켜지 않는다(idleCheck가 매초 시작하지 않도록): 다음 터치가 lastTouch를 바꾸면 그 뒤 대기 시간이 지나 다시 시도한다.
+  if (frameOn && !frame.querySelector('img.on')) { frameFailAt = lastTouch; stopFrame(); }
 }
 function startFrame() {
   if (frameOn || !photoKeys.length || document.documentElement.hasAttribute('data-night')) return;
@@ -1159,7 +1208,7 @@ function startFrame() {
   run(new Date(), idleCheck);
 }
 function stopFrame(hold = false) {
-  frameOn = false; frame.hidden = !hold;
+  frameOn = false; frame.hidden = !hold; applyColour(new Date());
   clearTimeout(frameDismissTimer); frame.classList.toggle('dismissed', hold);
   if (hold) frameDismissTimer = setTimeout(() => { frame.hidden = true; frame.classList.remove('dismissed'); }, 400);
   clearInterval(frameTimer);
@@ -1189,6 +1238,7 @@ $('#setBtn').addEventListener('click', () => {
   dlg.querySelector(`[name=h12][value="${+S.h12}"]`).checked = true;
   dlg.querySelector(`[name=wake][value="${+S.wake}"]`).checked = true;
   dlg.querySelector(`[name=night][value="${S.night}"]`).checked = true;
+  dlg.querySelector(`[name=screen][value="${S.screen}"]`).checked = true;
   $('#morning').value = S.morning;
   dlg.querySelector(`[name=fmin][value="${S.frameMin}"]`).checked = true;
   dlg.querySelector(`[name=fsec][value="${S.frameSec}"]`).checked = true;
@@ -1235,6 +1285,7 @@ dlg.addEventListener('input', e => {
     if (S.wake) requestWake();
     else { const lock = wake; wake = null; if (lock) lock.release().catch(() => {}); }
   }
+  else if (t.name === 'screen') S.screen = ['auto', 'light', 'dark'].includes(t.value) ? t.value : 'auto';
   else if (t.name === 'night') { S.night = t.value === 'off' ? 'off' : 'auto'; manualNight = false; nightWoken = false; }
   else if (t.name === 'fmin' || t.name === 'fsec') S[t.name === 'fmin' ? 'frameMin' : 'frameSec'] = +t.value;
   else if (t.name === 'fcol') S.finColor = t.value;
@@ -1270,7 +1321,7 @@ $('#geoForm').addEventListener('submit', async e => {
     const j = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=ko`);
     msg.textContent = j.results && j.results.length ? '고르면 바로 바뀌어요' : '결과가 없어요 · 영문 이름으로 검색해 보세요';
     for (const r of j.results || []) {
-      const li = h('li'), b = h('button', 'btn', [r.name, r.admin1, r.country].filter(Boolean).join(' · '));
+      const li = h('li'), b = h('button', 'btn', [r.name, r.admin2, r.admin3, r.admin1, r.country].filter((x, i, a) => x && a.indexOf(x) === i).join(' · '));
       b.type = 'button';
       b.addEventListener('click', () => { setPlace(r.name, r.latitude, r.longitude); res.textContent = ''; msg.textContent = r.name + '(으)로 바꿨어요'; });
       li.append(b); res.append(li);
