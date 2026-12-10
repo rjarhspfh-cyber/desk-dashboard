@@ -129,11 +129,11 @@ input[type=text],input[type=search],input[type=date],input[type=time],input[type
 #sky::after{background:radial-gradient(rgba(var(--pat),.07) 1.3px,transparent 1.8px) 0 0/64px 64px,radial-gradient(rgba(var(--pat),.07) 1.3px,transparent 1.8px) 32px 32px/64px 64px}
 #sky[data-wx=rain]::before,#sky[data-wx=snow]::after{opacity:1}
 :root[data-night] #sky{display:none}
-#quote[data-c=us]{--up:var(--g1);--down:var(--g3)}
+#quote[data-c=us],#fx[data-c=us]{--up:var(--g1);--down:var(--g3)}
 
 #app{position:relative;padding:1.3rem;gap:1rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
 .col{display:contents}
-#tools{order:0;transition:opacity 1s,visibility 0s}#clock{order:1}#wx{order:2}#dday,#quote{order:3}#todo{order:4}
+#tools{order:0;transition:opacity 1s,visibility 0s}#clock{order:1}#wx{order:2}#dday,#quote,#fx{order:3}#todo{order:4}
 #tools .btns{gap:0}
 #tools .btn{width:44px;padding:0;border-color:transparent;color:var(--dim);display:grid;place-items:center}
 #tools svg{width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -162,6 +162,25 @@ input[type=text],input[type=search],input[type=date],input[type=time],input[type
 #qc{font-weight:500}
 #qc[data-d=up]{color:var(--up)}#qc[data-d=down]{color:var(--down)}#qc[data-d=flat]{color:var(--dim)}
 #qm{color:var(--dim);font-size:.85rem}
+/* 보유 현황: 시세 줄 아래에 점선으로 나눈 두 줄짜리 작은 표(왼쪽 이름 칸 "보유"·"손익", 오른쪽 값 칸). 이름 칸이 있어야 한눈에 무슨 줄인지 읽힌다. */
+#qh{flex-basis:100%;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:.15rem .8rem;border-top:1px dotted var(--line);margin-top:.3rem;padding-top:.5rem}
+/* display:grid가 hidden 속성(UA의 display:none)을 이기므로 숨길 때는 점선·여백째로 없앤다. */
+#qh[hidden]{display:none}
+.qhL{font-size:.8em;color:var(--dim)}
+.qhA{white-space:nowrap;color:var(--dim);color:color-mix(in srgb,var(--ink) 78%,var(--dim))}
+.qhP{font-weight:500;color:var(--dim)}
+/* 손익이 모자라면 "(+28.21%)"와 "· 약 …원" 사이에서만 줄이 바뀌고, 숫자 한가운데서는 바뀌지 않는다. 바뀐 줄도 값 칸에 붙는다. */
+.qhP>span{white-space:nowrap}
+#qh[data-d=up] .qhP{color:var(--up)}#qh[data-d=down] .qhP{color:var(--down)}
+/* 보유 현황이 있을 때만 시세 줄이 숨기기 단추가 된다. */
+#quote[role=button]{cursor:pointer}
+/* 환율 줄: 시세 줄 바로 아래. 값이 오래됐을 때만 시각을 붙인다. */
+#fx{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem 2rem;border-top:1px solid var(--line);padding-top:.5rem;margin-top:-.4rem;font-size:1rem}
+.fxi{white-space:nowrap}
+.fxi b{font-weight:500}
+.fxc{font-weight:500;margin-left:.4em}
+.fxc[data-d=up]{color:var(--up)}.fxc[data-d=down]{color:var(--down)}.fxc[data-d=flat]{color:var(--dim)}
+.fxs{color:var(--dim);font-size:.85em;margin-left:.4em}
 
 #wx{border-top:1px solid var(--line);padding-top:.8rem}
 .wxhead{display:flex;justify-content:space-between;gap:1rem;font-size:.85rem;color:var(--dim)}
@@ -181,8 +200,9 @@ input[type=text],input[type=search],input[type=date],input[type=time],input[type
 .wi .sn{fill:var(--ink)}
 .wi .f{stroke:var(--cloud);stroke-width:2.8;stroke-linecap:round}
 #temp{font-size:4.2rem;font-weight:300;line-height:1}
-.meta{display:grid;gap:.1rem;color:var(--dim);font-size:.95rem}
+.meta{display:grid;gap:.1rem;color:var(--dim);font-size:.95rem;word-break:keep-all}
 .meta b{color:var(--ink);font-weight:500;font-size:1.15rem}
+#feels>span{white-space:nowrap}
 .now+#tip{margin-top:.4rem}
 #tip{font-size:.95rem;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
 #when{font-size:.8rem;color:var(--ink);color:color-mix(in srgb,var(--ink) 80%,var(--dim));margin-top:.1rem}
@@ -294,7 +314,10 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
   #app{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr)}
   /* 칸이 모자라면 세로로 스크롤한다(스크롤바는 숨김). 가운데 정렬은 safe라서 넘칠 때는 위에서부터 시작해 위쪽이 잘리지 않는다(safe를 모르는 브라우저는 앞 줄의 center). */
   .col{min-width:0}
-  .col.l{position:relative;justify-content:center;justify-content:safe center;gap:clamp(.6rem,2.6vh,1.4rem);padding-top:44px;line-height:1.25}
+  .col.l{--cg:clamp(.6rem,2.6vh,1.4rem);position:relative;justify-content:center;justify-content:safe center;gap:var(--cg);padding-top:44px;line-height:1.25}
+  /* 보유 현황이 두 줄이면 덩어리 사이 여백만 줄여 시계 크기와 숫자 가독성을 지킨다. */
+  .col.l:has(#qh:not([hidden])){--cg:clamp(.5rem,1.5vh,1.1rem)}
+  .col.l:has(#qh:not([hidden])) #dday{gap:.25rem}
   /* 안내 문구는 버튼 오른쪽 44px 띠 안에 두고 두 줄까지만 보인다: 아래로 흘러 시계 위에 겹치지 않게 한다. */
   #tools{position:absolute;top:0;left:0;right:0;height:auto;z-index:2;display:flex;align-items:center}
   #tools .btns{flex:none}
@@ -302,7 +325,9 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
   #clock{margin:0;flex:none}
   #dday{display:grid;grid-template-columns:minmax(0,1fr);gap:.35rem}
   .dd{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.7rem;align-items:baseline}
-  #quote{flex:none;gap:.25rem .8rem;line-height:1.3}
+  #quote,#fx{flex:none;gap:.25rem .8rem;line-height:1.3}
+  /* 환율 줄은 시세 줄의 딸림 정보라 덩어리 사이 간격(--cg)을 거의 빼고 바짝 붙인다. */
+  #fx{column-gap:2rem;margin-top:calc(.5rem - var(--cg))}
   #qm{flex-basis:100%;overflow-wrap:anywhere}
   .col.r{line-height:1.3}
   #wx{flex:1 0 auto;display:flex;flex-direction:column}
@@ -325,10 +350,15 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
 @media (orientation:landscape) and (min-width:960.02px) and (min-height:640.02px){
   :root:not([data-night]){--clock:min(13vw,25vh)}
   /* 왼쪽 덩어리는 위 44px(도구 버튼 자리)만큼 아래로 치우쳐 보이므로 아래에도 같은 여백을 둬 화면 위·아래 빈자리를 맞춘다. 덩어리 사이는 조금 넓힌다. */
-  .col.l{gap:clamp(1rem,4vh,2rem);padding-bottom:64px}
+  /* 시계 아래로 D-day 3줄·보유 현황·환율까지 켜도 왼쪽 칸이 넘치지 않게: 간격을 조금 줄이고, 아래 여백은 화면이 낮을수록(주소창이 있는 720px) 64px에서 8px까지 줄인다. */
+  .col.l{--cg:clamp(.9rem,3.2vh,2rem);padding-bottom:64px}
+  @supports (height:100dvh){.col.l{padding-bottom:clamp(8px,calc(70dvh - 496px),64px)}}
+  #fx{margin-top:calc(.7rem - var(--cg));font-size:1.15rem}
   #date{font-size:1.8rem;margin-top:.8rem}
   .dl{font-size:2.4rem}.dn{font-size:1.3rem}
   #quote{font-size:1.2rem;padding-top:.7rem}
+  /* 보유 현황은 값 글자를 시세 줄보다 한 단계 작게(1.1rem) 해 두 줄이 차지하는 높이를 줄인다. */
+  #qh{font-size:1.1rem;margin-top:.2rem;padding-top:.45rem}
   #qp{font-size:1.95rem}#qm{font-size:1rem}
   .wxhead{font-size:.95rem}
   #wxBody{margin-top:.5rem}
@@ -378,7 +408,10 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
   :root[data-night]{--clock:min(16.4vw,34vh)}
   #app{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1.2rem;padding:1rem}
   #date{font-size:2.2rem;margin-top:.5rem}
-  .dl{font-size:2.6rem}.dn{font-size:1.3rem}
+  /* D-day 3줄 + 보유 현황 + 환율이 600px에 다 들어가도록 D-day 숫자와 두 줄 글자를 조금 줄인다. */
+  .dl{font-size:2rem}.dn{font-size:1.3rem}
+  #qh,#fx{font-size:1rem}
+  #qh{margin-top:.15rem;padding-top:.35rem}
   .col.r{gap:.5rem;line-height:1.25}
   .wxhead{font-size:.9rem}
   #wxBody{margin-top:.3rem}
@@ -408,14 +441,15 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
 @media (orientation:landscape) and (min-width:960.02px) and (max-height:520px){
   :root:not([data-night]){--clock:min(14.5vw,24vh)}
   #date{font-size:1.8rem}
-  .dl{font-size:2.1rem}.dn{font-size:1.15rem}
+  .dl{font-size:1.9rem}.dn{font-size:1.15rem}
+  #qh,#fx{font-size:.85rem}
   #tip:has(#when:not([hidden]))~.days{display:none}
 }
 :root[data-night] #app{display:flex;justify-content:center}
 /* 낮용 line-height:1.25가 display:contents인 이 칸을 통해 야간 시계·메모에 상속되지 않게 원래 값(normal)으로 되돌린다. */
 :root[data-night] .col.l{display:contents;line-height:normal}
 :root[data-night] #tools{position:absolute;top:1.3rem;left:1.3rem;right:1.3rem;height:auto}
-:root[data-night] .col.r,:root[data-night] #wx,:root[data-night] #dday,:root[data-night] #quote,:root[data-night] #date{display:none}
+:root[data-night] .col.r,:root[data-night] #wx,:root[data-night] #dday,:root[data-night] #quote,:root[data-night] #fx,:root[data-night] #date{display:none}
 :root[data-night] #tools{opacity:.35}
 :root[data-night] #tools.idle{opacity:0}
 :root[data-night] .col,:root[data-night] #app{overflow:hidden}
@@ -444,7 +478,8 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
       <p id="nightHint">화면을 누르면 깨어나요</p>
     </section>
     <section id="dday" aria-label="D-day"></section>
-    <section id="quote" aria-label="주식 시세"><b id="qs"></b><span id="qp"></span><span id="qc"></span><span id="qm"></span></section>
+    <section id="quote" aria-label="주식 시세"><b id="qs"></b><span id="qp"></span><span id="qc"></span><span id="qm"></span><span id="qh" hidden></span></section>
+    <section id="fx" aria-label="환율"></section>
   </div>
   <div class="col r">
     <section id="wx" aria-label="날씨">
@@ -526,6 +561,14 @@ label.btn{display:inline-grid;place-items:center;cursor:pointer}
       <h3>주식 시세</h3>
       <div class="row"><input id="finKey" type="password" placeholder="API 키" aria-label="Finnhub API 키" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" id="finShow" type="button" aria-pressed="false">보기</button></div>
       <div class="row"><input id="finSym" type="text" maxlength="12" placeholder="종목 (예: TQQQ)" aria-label="종목 기호" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="row"><input id="holdAvg" type="text" maxlength="20" inputmode="decimal" placeholder="평단가 ($)" aria-label="평단가 (달러)" autocomplete="off" spellcheck="false"><input id="holdQty" type="text" maxlength="20" inputmode="decimal" placeholder="수량" aria-label="보유 수량" autocomplete="off" spellcheck="false"></div>
+      <p>평단가와 수량을 둘 다 넣으면 시세 아래에 내 손익이 나와요 · 종목마다 따로, 이 기기에만 저장 · 둘 다 비우면 지워요</p>
+      <p id="holdMsg" role="status"></p>
+      <div class="set"><span>보유 현황</span><div class="btns" role="group" aria-label="보유 현황 표시">
+        <label class="seg"><input type="radio" name="fhide" value="0"><span>보이기</span></label>
+        <label class="seg"><input type="radio" name="fhide" value="1"><span>숨기기</span></label>
+      </div></div>
+      <p>시세 줄을 누르면 보유 현황을 숨기고 보여요 (손님이 올 때)</p>
       <div class="set"><span>등락 색</span><div class="btns" role="group" aria-label="등락 색">
         <label class="seg"><input type="radio" name="fcol" value="kr"><span>한국식 (상승 빨강)</span></label>
         <label class="seg"><input type="radio" name="fcol" value="us"><span>미국식 (상승 초록)</span></label>
@@ -587,7 +630,7 @@ const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
 const theme = window.deskTheme;
 const S = Object.assign({ place: '서울', lat: 37.5665, lon: 126.9780, h12: false, screen: 'auto', night: 'auto', morning: '06:00', nightFrom: '00:00', wake: true,
-  finKey: '', finSym: 'TQQQ', finColor: 'kr', finLive: true, frameMin: 10, frameSec: 20,
+  finKey: '', finSym: 'TQQQ', finColor: 'kr', finLive: true, finHide: false, hold: {}, frameMin: 10, frameSec: 20,
   dday: [{ name: '크리스마스', date: '2026-12-25' }, { name: '', date: '' }, { name: '', date: '' }] }, store.get('settings', {}));
 S.dday = Array.from({ length: 3 }, (_, i) => {
   const x = Array.isArray(S.dday) && S.dday[i];
@@ -609,6 +652,14 @@ S.finKey = typeof S.finKey === 'string' ? S.finKey.trim() : '';
 S.finSym = typeof S.finSym === 'string' && SYM.test(S.finSym.trim().toUpperCase()) ? S.finSym.trim().toUpperCase() : 'TQQQ';
 if (!['kr', 'us'].includes(S.finColor)) S.finColor = 'kr';
 if (typeof S.finLive !== 'boolean') S.finLive = true;
+if (typeof S.finHide !== 'boolean') S.finHide = false;
+// 보유 현황은 종목 기호별 {avg 평단가($), qty 수량}. 원형 없는 객체에 기호 형식이 맞는 항목만 옮겨, "__proto__" 같은 키나 깨진 값이 섞이지 않게 한다.
+const holdOk = x => !!x && typeof x === 'object' && Number.isFinite(x.avg) && x.avg > 0 && x.avg <= 1e6 && Number.isFinite(x.qty) && x.qty > 0 && x.qty <= 1e7;
+{
+  const src = S.hold && typeof S.hold === 'object' && !Array.isArray(S.hold) ? S.hold : {};
+  S.hold = Object.create(null);
+  for (const k of Object.keys(src)) if (SYM.test(k) && holdOk(src[k])) S.hold[k] = { avg: src[k].avg, qty: src[k].qty };
+}
 if (![0, 5, 10, 30].includes(S.frameMin)) S.frameMin = 10;
 if (![10, 20, 30, 60].includes(S.frameSec)) S.frameSec = 20;
 
@@ -727,7 +778,7 @@ function renderDday() {
 }
 function applyAll() {
   const now = new Date();
-  applyNight(now); applySky(now); renderDday(); renderWeather(); renderQuote();
+  applyNight(now); applySky(now); renderDday(); renderWeather(); renderQuote(); renderFx();
 }
 
 // ---------- 시계 ----------
@@ -756,7 +807,7 @@ function tick() {
     lastMin = Math.floor(d.getTime() / 60000);
     $('#date').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일`;
     // requestWake: 시스템이 화면 켜두기를 풀었으면 1분 안에 다시 켠다.
-    run(d, applyNight, applySky, rollTodos, renderDday, renderWeather, renderQuote, requestWake);
+    run(d, applyNight, applySky, rollTodos, renderDday, renderWeather, renderQuote, renderFx, requestWake);
     // 늘 켜 둔 앱은 새로 열리지 않으므로 매일 04:00, 10분 이상 손대지 않았을 때 한 번 새로고침해 새 버전을 받는다.
     if (d.getHours() === 4 && d.getMinutes() === 0 && Date.now() - lastTouch > 6e5 && navigator.onLine && !editing && !dlg.open && !$('#addIn').value.trim()) reloadIdle(d);
   }
@@ -890,8 +941,9 @@ function renderWeather() {
   const yi = f.hourly.time.indexOf(`${ymd(yesterday)}T${p2(yesterday.getHours())}:00`), prev = f.hourly.temperature_2m[yi];
   if (!stale && Number.isFinite(prev)) {
     const diff = c.temperature_2m - prev;
-    $('#feels').textContent += (Math.abs(diff) >= 1 ? ' · ' : '') + (diff <= -1 ? `어제보다 ${Math.round(Math.abs(diff))}° 추워요`
-      : diff >= 1 ? `어제보다 ${Math.round(diff)}° 따뜻해요` : '');
+    const vs = diff <= -1 ? `어제보다 ${Math.round(Math.abs(diff))}° 추워요` : diff >= 1 ? `어제보다 ${Math.round(diff)}° 따뜻해요` : '';
+    // 좁아서 줄이 바뀔 때 "추워/요"처럼 쪼개지 않고 "· 어제보다 …" 덩어리째 다음 줄로 간다.
+    if (vs) $('#feels').append(' ', h('span', '', '· ' + vs));
   }
   $('#hl').hidden = stale || ![dl.temperature_2m_max[todayIndex], dl.temperature_2m_min[todayIndex]].every(Number.isFinite);
   $('#hl').textContent = $('#hl').hidden ? '' : `오늘 최고 ${Math.round(dl.temperature_2m_max[todayIndex])}° · 최저 ${Math.round(dl.temperature_2m_min[todayIndex])}°`;
@@ -1012,6 +1064,82 @@ function renderQuote() {
   const err = S.finKey && quoteErr && !liveFresh ? QERR[quoteErr] || '연결이 안 돼요 · 다시 시도 중' : '';
   $('#qm').textContent = q ? [(useLive ? (liveFresh ? sessionName(q.t) : '장 마감') : open ? '장중' : '장 마감') + ' · ' + stamp, err].filter(Boolean).join(' · ')
     : err || (S.finLive && wsFails >= 2 ? '실시간 연결이 안 돼요 · 다시 시도 중' : S.finKey || S.finLive ? '불러오는 중…' : '설정에서 Finnhub 키를 넣어 주세요');
+  renderHold(q);
+}
+// ---------- 내 보유 현황 (시세 줄 아래 한 줄, 누르면 숨김) ----------
+const num = (v, lo, hi) => v.toLocaleString('en-US', { minimumFractionDigits: lo, maximumFractionDigits: hi });
+// 부호는 화면에 보이는(반올림한) 값으로 정한다: "+$0.00"이나 "▲0.0"이 나오지 않게.
+const sgn = v => v > 0 ? '+' : v < 0 ? '-' : '';
+// 원화 환산 표기: 1만원 미만은 원, 1억 미만은 만원(정수), 그 이상은 억원(소수 2자리, 끝의 0은 뗀다).
+function krwText(v) {
+  const n = Math.round(Math.abs(v)), sg = n ? sgn(v) : '';
+  if (n < 1e4) return `${sg}${num(n, 0, 0)}원`;
+  if (Math.round(n / 1e4) < 1e4) return `${sg}${num(Math.round(n / 1e4), 0, 0)}만원`;
+  return `${sg}${num(+(n / 1e8).toFixed(2), 0, 2)}억원`;
+}
+function renderHold(q) {
+  const box = $('#qh'), qt = $('#quote'), hd = S.hold[S.finSym];
+  box.textContent = '';
+  if (hd && q && !S.finHide) {
+    const pl = Math.round((q.c - hd.avg) * hd.qty * 100) / 100, pct = Math.round((q.c / hd.avg - 1) * 1e4) / 100, d = Math.sign(pl);
+    const usd = fx.usd && fx.usd.c > 0 ? fx.usd.c : 0;
+    const qa = h('span', 'qhA'), p = h('span', 'qhP');
+    qa.textContent = `${num(hd.qty, 0, 20)}주 · 평단 $${num(hd.avg, 2, 20)}`;
+    p.append(h('span', '', `${sgn(pl)}$${num(Math.abs(pl), 2, 2)} (${sgn(pct)}${num(Math.abs(pct), 2, 2)}%)`));
+    // 원화는 오늘 환율로 어림한 값이다(산 날의 환율이 아니다). 환율을 모르면 이 부분을 통째로 뺀다.
+    if (usd) p.append(' ', h('span', '', '· 약 ' + krwText(pl * usd)));
+    box.append(h('span', 'qhL', '보유'), qa, h('span', 'qhL', '손익'), p);
+    box.dataset.d = ['down', 'flat', 'up'][d + 1];
+  }
+  box.hidden = !box.children.length;
+  // 보유 현황이 있는 종목일 때만 시세 줄이 숨기기/보이기 단추다. 없으면 눌러도 아무 일도 없고 읽어 주는 이름도 원래대로.
+  if (hd) {
+    qt.setAttribute('role', 'button'); qt.tabIndex = 0;
+    qt.setAttribute('aria-pressed', !S.finHide);
+    qt.setAttribute('aria-label', S.finHide ? '내 보유 현황 보이기' : '내 보유 현황 숨기기');
+  } else {
+    qt.removeAttribute('role'); qt.removeAttribute('tabindex'); qt.removeAttribute('aria-pressed');
+    qt.setAttribute('aria-label', '주식 시세');
+  }
+}
+function toggleHold() {
+  if (!S.hold[S.finSym] || dlg.open || frameOn || document.documentElement.hasAttribute('data-night') || Date.now() < swallowAll) return;
+  S.finHide = !S.finHide;
+  store.set('settings', S);
+  renderQuote();
+}
+
+// ---------- 환율 (달러·엔화를 원으로, 야후 스트림에서 받는다) ----------
+// 야후 기호: KRW=X는 1달러가 몇 원, JPYKRW=X는 1엔이 몇 원. 엔은 값이 작아 받은 그대로 두고 화면에서만 100엔 값으로 바꾼다.
+const FX_SYMS = ['KRW=X', 'JPYKRW=X'], FX_KEY = { 'KRW=X': 'usd', 'JPYKRW=X': 'jpy' };
+const validFx = x => !!x && typeof x === 'object' && [x.c, x.d, x.dp, x.ms].every(Number.isFinite) && x.c > 0 && x.c < 1e6 && x.ms > 0 && x.ms <= Date.now() + 6e5;
+let fx = { usd: null, jpy: null };
+{
+  const raw = store.get('fx', null);
+  for (const k of Object.keys(fx)) if (raw && typeof raw === 'object' && validFx(raw[k])) fx[k] = { c: raw[k].c, d: raw[k].d, dp: raw[k].dp, ms: raw[k].ms };
+}
+function renderFx() {
+  const box = $('#fx'), now = Date.now();
+  box.dataset.c = S.finColor;
+  box.textContent = '';
+  if (!fx.usd && !fx.jpy) {
+    box.append(h('span', 'dim', wsFails >= 2 ? '환율 연결이 안 돼요 · 다시 시도 중' : '환율 불러오는 중…'));
+    return;
+  }
+  for (const [name, key, mul] of [['달러', 'usd', 1], ['엔화', 'jpy', 100]]) {
+    const x = fx[key], it = h('span', 'fxi');
+    it.append(h('span', 'dim', name + ' '));
+    if (!x) { it.append(h('span', 'dim', '…')); box.append(it); continue; }
+    const c = x.c * mul, d = x.d * mul, r = Math.round(d * 10), dir = ['down', 'flat', 'up'][Math.sign(r) + 1], ch = h('span', 'fxc', `${['▼', '–', '▲'][Math.sign(r) + 1]}${num(Math.abs(r) / 10, 1, 1)}`);
+    ch.dataset.d = dir;
+    it.append(h('b', '', num(c, 1, 1) + '원'), ch);
+    // 한 시간 넘게 갱신이 없으면(주말·휴장·끊김) 언제 값인지 붙여, 지난 값을 지금 값으로 오해하지 않게 한다.
+    if (now - x.ms > 36e5) {
+      const kp = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(x.ms)).map(v => [v.type, v.value]));
+      it.append(h('span', 'fxs', `${kp.month}/${kp.day} ${p2(+kp.hour % 24)}:${kp.minute}`));
+    }
+    box.append(it);
+  }
 }
 
 // ---------- 야후 실시간 스트림 (비공식: 예고 없이 바뀌거나 끊길 수 있어 모든 실패는 조용히 버리고 Finnhub 값으로 남는다) ----------
@@ -1054,11 +1182,13 @@ function decodeTick(b64, nowMs) {
 // 야후는 BRK.B를 BRK-B로 쓴다. 미국 주식의 클래스 표기만 바꾸고 005930.KS 같은 거래소 접미사는 그대로 둔다.
 const yahooSym = s => String(s || '').toUpperCase().replace(/^([A-Z]+)\.([A-Z])$/, '$1-$2');
 let qFreshTill = 0, wsWant = '';
-let ws = null, wsSym = '', wsUp = false, wsBorn = 0, wsAct = 0, wsNext = 0, wsDelay = 5000, wsFails = 0, liveDirty = false, liveSaveDirty = false, liveSaved = 0;
-const liveWanted = () => S.finLive && !!S.finSym && document.visibilityState === 'visible' && !document.documentElement.hasAttribute('data-night');
+let ws = null, wsSubs = [], wsUp = false, wsBorn = 0, wsAct = 0, wsStockAct = 0, wsNext = 0, wsDelay = 5000, wsFails = 0, liveDirty = false, liveSaveDirty = false, fxSaveDirty = false, liveSaved = 0;
+// 소켓 하나로 환율(늘)과 주식(실시간이 켜졌을 때만)을 함께 구독한다. 환율은 주식 실시간 설정과 무관하게 받는다.
+const liveWanted = () => !!S.finSym && document.visibilityState === 'visible' && !document.documentElement.hasAttribute('data-night');
+const liveSubs = () => [...(S.finLive ? [yahooSym(S.finSym)] : []), ...FX_SYMS];
 // 낡은 소켓의 늦은 이벤트가 새 상태를 덮지 않도록 핸들러부터 뗀다.
 function liveClose() {
-  const w = ws; ws = null; wsSym = ''; wsUp = false;
+  const w = ws; ws = null; wsSubs = []; wsUp = false;
   if (!w) return;
   w.onopen = w.onmessage = w.onerror = w.onclose = null;
   try { w.close(); } catch (e) {}
@@ -1067,14 +1197,14 @@ function liveClose() {
 function liveFail(t) {
   liveClose(); wsFails++; wsNext = t + wsDelay; wsDelay = Math.min(wsDelay * 2, 3e5); liveDirty = true;
 }
-function liveOpen(t, sym) {
+function liveOpen(t, subs) {
   let w;
   try { w = new WebSocket(LIVE_URL); } catch (e) { liveFail(t); return; }
-  ws = w; wsSym = sym; wsUp = false; wsBorn = wsAct = t;
+  ws = w; wsSubs = subs; wsUp = false; wsBorn = wsAct = wsStockAct = t; liveDirty = true;
   w.onopen = () => {
     if (w !== ws) return;
-    wsUp = true; wsAct = Date.now();
-    try { w.send(JSON.stringify({ subscribe: [sym] })); } catch (e) { liveFail(Date.now()); }
+    wsUp = true; wsAct = wsStockAct = Date.now();
+    try { w.send(JSON.stringify({ subscribe: subs })); } catch (e) { liveFail(Date.now()); }
   };
   w.onmessage = ev => { if (w === ws) try { liveMsg(ev.data); } catch (e) {} };
   w.onerror = w.onclose = () => { if (w === ws) liveFail(Date.now()); };
@@ -1086,9 +1216,13 @@ function liveMsg(data) {
     try { const j = JSON.parse(b); b = j && j.type === 'pricing' ? j.message : null; } catch (e) { return; }
   }
   const k = decodeTick(b, t);
-  if (!k || k.s !== wsSym || k.s !== yahooSym(S.finSym)) return;
-  // 쓸 수 있는 가격을 받았을 때만 살아 있다고 본다: 가격 아닌 메시지만 오는 연결이 재시도 간격과 무소식 기한을 계속 되돌리지 않게 한다.
+  if (!k || !wsSubs.includes(k.s)) return;
+  // 쓸 수 있는 가격을 받았을 때만 살아 있다고 본다: 가격 아닌 메시지만 오는 연결이 재시도 간격과 무소식 기한을 계속 되돌리지 않게 한다. 어느 종목의 틱이든 같다.
   wsAct = t; wsDelay = 5000; wsFails = 0;
+  if (FX_KEY[k.s]) { fxTick(k); return; }
+  if (!S.finLive || k.s !== yahooSym(S.finSym)) return;
+  // 환율만 와도 주식 구독은 멎을 수 있어, 주식의 무소식 기한은 따로 센다.
+  wsStockAct = t;
   const prev = live && live.sym === k.s ? live : null;
   // 늦게 도착한 옛 체결이 더 새 값을 덮지 않게 한다.
   if (prev && k.ms < (prev.ms || prev.q.t * 1000)) return;
@@ -1101,9 +1235,23 @@ function liveMsg(data) {
   live = { sym: k.s, ms: k.ms, q: { c: k.c, d, dp, t: Math.floor(k.ms / 1000) } };
   liveDirty = liveSaveDirty = true;
 }
+// 환율 틱: 종목별로 더 새 값만 받는다. 등락이 빠지면 6시간 안의 직전 기준값만 이어 받아 전날 등락을 되살리지 않는다.
+function fxTick(k) {
+  const key = FX_KEY[k.s], prev = fx[key];
+  if (prev && k.ms < prev.ms) return;
+  let d = k.d, dp = k.dp;
+  if (d == null) {
+    const base = prev && k.ms - prev.ms <= 6 * 36e5 ? prev.c - prev.d : 0;
+    d = base > 0 ? k.c - base : 0; dp = base > 0 ? d / base * 100 : 0;
+  }
+  fx[key] = { c: k.c, d, dp, ms: k.ms };
+  liveDirty = fxSaveDirty = true;
+}
 function liveSave(t) {
-  liveSaved = t; liveSaveDirty = false;
-  store.set('qlive', live);
+  liveSaved = t;
+  if (liveSaveDirty) store.set('qlive', live);
+  if (fxSaveDirty) store.set('fx', fx);
+  liveSaveDirty = fxSaveDirty = false;
 }
 // 1초 틱에서 돈다: 연결 조건 확인, 화면 갱신(1초에 한 번 이하), 저장(30초에 한 번 이하).
 function liveSync(now) {
@@ -1111,23 +1259,24 @@ function liveSync(now) {
   if (!liveWanted()) {
     if (ws) liveClose();
     wsNext = 0; wsDelay = 5000; wsFails = 0;
-    if (liveSaveDirty) liveSave(t);
+    if (liveSaveDirty || fxSaveDirty) liveSave(t);
   } else {
-    const sym = yahooSym(S.finSym);
-    // 종목이 바뀌면 새로 구독한다. 소켓이 없는 실패 대기 중에도 이전 종목의 대기 시간을 물려받지 않는다.
-    if (sym !== wsWant) { wsWant = sym; liveClose(); wsNext = 0; wsDelay = 5000; wsFails = 0; liveDirty = true; }
+    const subs = liveSubs(), want = subs.join();
+    // 구독 목록(종목·실시간 설정)이 바뀌면 새로 구독한다. 소켓이 없는 실패 대기 중에도 이전 대기 시간을 물려받지 않는다.
+    if (want !== wsWant) { wsWant = want; liveClose(); wsNext = 0; wsDelay = 5000; wsFails = 0; liveDirty = true; }
     // 기기 시계가 뒤로 가도 기한이 멎지 않게 한다.
     if (t < wsAct) wsAct = t;
+    if (t < wsStockAct) wsStockAct = t;
     if (t < wsBorn) wsBorn = t;
     if (wsNext > t + 3e5) wsNext = t;
     if (ws && !wsUp && t - wsBorn > 15e3) liveFail(t);
-    else if (ws && t - wsAct > 3e5) { liveClose(); wsNext = 0; } // 5분 무소식: 끊고 다시 연다(실패로 세지 않는다)
-    if (!ws && t >= wsNext) liveOpen(t, sym);
-    if (liveSaveDirty && (t - liveSaved >= 3e4 || t < liveSaved)) liveSave(t);
+    else if (ws && (t - wsAct > 3e5 || S.finLive && t - wsStockAct > 3e5)) { liveClose(); wsNext = 0; } // 전체·주식 중 하나라도 5분 무소식이면 다시 연다(실패로 세지 않는다)
+    if (!ws && t >= wsNext) liveOpen(t, subs);
+    if ((liveSaveDirty || fxSaveDirty) && (t - liveSaved >= 3e4 || t < liveSaved)) liveSave(t);
   }
   // 새 틱이 없어도 15분 기준을 넘기면 바로 "장 마감"으로 바꾼다(분 단위 갱신만 기다리면 최대 1분 늦는다).
   if (qFreshTill && t >= qFreshTill) liveDirty = true;
-  if (liveDirty) { liveDirty = false; renderQuote(); }
+  if (liveDirty) { liveDirty = false; renderQuote(); renderFx(); }
 }
 
 // 위치 지정: 프리셋과 검색 결과가 함께 쓴다
@@ -1360,7 +1509,7 @@ document.addEventListener('visibilitychange', () => {
   fetchDue();
 });
 window.addEventListener('online', () => { fetchWeather(); nextQuote = 0; if (!ws) { wsNext = 0; wsDelay = 5000; } });
-window.addEventListener('pagehide', () => { if (liveSaveDirty) liveSave(Date.now()); });
+window.addEventListener('pagehide', () => { if (liveSaveDirty || fxSaveDirty) liveSave(Date.now()); });
 
 // ---------- 터치 감지: 버튼 자동 숨김, 사진 액자 ----------
 // 버튼은 8초 안 만지면 흐려져 사라지고(자리는 그대로), 아무 터치에나 다시 나온다. 숨은 버튼은 터치를 받지 않아서 첫 터치는 나타나게만 한다.
@@ -1383,7 +1532,13 @@ function poke(e) {
 }
 document.addEventListener('pointerdown', poke, { capture: true, passive: true });
 document.addEventListener('input', poke, true);
-document.addEventListener('keydown', e => { poke(e); if (frameOn) { stopFrame(); swallowAll = Date.now() + 400; } }, true);
+// 깨우거나 액자를 닫은 키는 아래 단추로 보내지 않는다. 길게 누른 키도 잠깐 삼켜 보유 현황이 뜻밖에 드러나지 않게 한다.
+document.addEventListener('keydown', e => {
+  const consumed = frameOn || document.documentElement.hasAttribute('data-night');
+  poke(e);
+  if (frameOn) { stopFrame(); swallowAll = Date.now() + 400; }
+  if (consumed || Date.now() < swallowAll) { e.stopPropagation(); e.preventDefault(); }
+}, true);
 // click만 발생한 경우도 깨운다. 깨우는 click은 아래 체크박스·버튼으로 전달하지 않는다.
 document.addEventListener('click', e => {
   const wasNight = document.documentElement.hasAttribute('data-night');
@@ -1537,6 +1692,8 @@ $('#setBtn').addEventListener('click', () => {
   dlg.querySelector(`[name=flive][value="${+S.finLive}"]`).checked = true;
   $('#finKey').value = S.finKey; $('#finKey').type = 'password'; $('#finShow').textContent = '보기'; $('#finShow').setAttribute('aria-pressed', false);
   $('#finSym').value = S.finSym;
+  dlg.querySelector(`[name=fhide][value="${+S.finHide}"]`).checked = true;
+  fillHold();
   renderPhotoMsg();
   for (const row of $('#ddRows').children) {
     row.querySelector('.ddn').value = S.dday[row.dataset.i].name;
@@ -1545,6 +1702,44 @@ $('#setBtn').addEventListener('click', () => {
   dlg.showModal();
 });
 $('#closeBtn').addEventListener('click', () => dlg.close());
+// 작은 수량도 다시 읽을 수 있게 지수 표기와 천 단위 쉼표 없이 입력칸에 쓴다. 20자 입력 안의 소수 자릿수를 보존한다.
+const holdInput = v => v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
+// 보유 현황 입력: 지금 고른 종목의 저장값을 채운다. 창을 다시 열면 저장하지 않은 반쪽 편집은 남기지 않는다.
+function fillHold() {
+  const x = S.hold[S.finSym];
+  $('#holdAvg').value = x ? holdInput(x.avg) : ''; $('#holdQty').value = x ? holdInput(x.qty) : ''; $('#holdMsg').textContent = '';
+}
+// 공백·맨 앞 $는 뺀다. 쉼표와 점이 함께 있으면 쉼표는 천 단위다. 쉼표만 있으면 0으로 시작하지 않는 1~3자리+3자리 묶음만 천 단위이고, 그 밖의 쉼표 하나는 소수점이다(여럿이면 잘못된 값).
+function parseHold(str, max) {
+  let v = String(str);
+  if (v.length > 20) return null; // 붙여 넣은 긴 값은 정규식을 돌리기 전에 거른다.
+  v = v.replace(/\s/g, '').replace(/^\$/, '');
+  if (v.includes(',')) {
+    if (v.includes('.') || /^[1-9]\d{0,2}(,\d{3})+$/.test(v)) v = v.replace(/,/g, '');
+    else v = v.replace(',', '.');
+  }
+  if (!/^\d+(\.\d+)?$/.test(v)) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 && n <= max ? n : null;
+}
+// 둘 다 비웠을 때만 지운다. 편집 중이거나 잘못된 값이면 저장값과 쓰던 글자를 그대로 두어 실수로 보유 현황을 잃지 않게 한다.
+function saveHold() {
+  const a = $('#holdAvg'), q = $('#holdQty'), avg = parseHold(a.value, 1e6), qty = parseHold(q.value, 1e7);
+  if (!a.value.trim() && !q.value.trim()) delete S.hold[S.finSym];
+  else if (avg && qty) { S.hold[S.finSym] = { avg, qty }; a.value = holdInput(avg); q.value = holdInput(qty); }
+  else {
+    $('#holdMsg').textContent = `${!avg ? '평단가를' : '수량을'} 숫자로 넣어 주세요 · 저장된 값은 그대로예요`;
+    return;
+  }
+  $('#holdMsg').textContent = '';
+  store.set('settings', S); renderQuote();
+}
+// 시세 줄 누르기·Enter·Space로 보유 현황을 숨기고 보인다. 깨우기·사진 액자 닫기 터치는 위쪽 capture 리스너가 이미 막아 여기까지 오지 않는다.
+$('#quote').addEventListener('click', toggleHold);
+$('#quote').addEventListener('keydown', e => {
+  if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault(); toggleHold();
+});
 $('#finShow').addEventListener('click', e => {
   const show = $('#finKey').type === 'password';
   $('#finKey').type = show ? 'text' : 'password';
@@ -1581,6 +1776,7 @@ dlg.addEventListener('input', e => {
   else if (t.name === 'night') { S.night = t.value === 'off' ? 'off' : 'auto'; manualNight = false; manualUntil = null; nightWoken = false; }
   else if (t.name === 'fmin' || t.name === 'fsec') S[t.name === 'fmin' ? 'frameMin' : 'frameSec'] = +t.value;
   else if (t.name === 'fcol') S.finColor = t.value;
+  else if (t.name === 'fhide') S.finHide = t.value === '1';
   else if (t.name === 'flive') { S.finLive = t.value === '1'; run(new Date(), liveSync); }
   else if (t.closest('#ddRows')) {
     const row = t.closest('.row');
@@ -1598,11 +1794,13 @@ dlg.addEventListener('change', e => {
     store.set('settings', S); applyAll();
     return;
   }
+  if (t.id === 'holdAvg' || t.id === 'holdQty') { saveHold(); return; }
   if (t.id === 'finKey') S.finKey = t.value.trim();
   else if (t.id === 'finSym') {
     const v = t.value.trim().toUpperCase();
     if (SYM.test(v)) S.finSym = v;
     t.value = S.finSym;
+    fillHold();
   } else return;
   store.set('settings', S); quoteErr = ''; nextQuote = 0; renderQuote(); run(new Date(), liveSync);
 });
